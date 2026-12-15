@@ -129,7 +129,7 @@ namespace
     {
         PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(p);
         if (ai && ai->GetChatHelper())
-            return ai->GetChatHelper()->FormatClass(p->getClass());
+            return Roleplay_ClassForPrompt(p);
         return "adventurer";
     }
 
@@ -226,7 +226,8 @@ namespace
                 std::string need;
                 if (m->GetHealthPct() < 35.0f)
                     need = "badly hurt and needs healing";
-                else if (m->getPowerType() == POWER_MANA && m->GetMaxPower(POWER_MANA) > 0 &&
+                // A Hero bot's main power is its profile class's (Classless Hero HC10; a Hero holds every pool)
+                else if (PlayerbotAI::BotPowerType(m) == POWER_MANA && m->GetMaxPower(POWER_MANA) > 0 &&
                          (float(m->GetPower(POWER_MANA)) / float(m->GetMaxPower(POWER_MANA))) < 0.2f)
                     need = "nearly out of mana";
                 else

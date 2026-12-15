@@ -47,4 +47,10 @@ bool Roleplay_IsLanguageBarrier(Player* speaker, Player* listener);
 // replace the shipped out-of-character ones.
 bool Roleplay_UseRoleplayVariations();
 
+// The class a prompt names for a player, lower case as ChatHelper::FormatClass
+// writes it: "warrior", "hero" for a Classless Hero, and "hero who fights as a
+// warrior" for a Hero bot, which plays its stored profile class (Classless Hero
+// HC10, decision 74A).
+std::string Roleplay_ClassForPrompt(Player const* player);
+
 #endif // MOD_OLLAMA_CHAT_ROLEPLAY_H

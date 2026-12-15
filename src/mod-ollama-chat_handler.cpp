@@ -9,6 +9,7 @@
 #include "Common.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "HeroMechanics.h"
 #include "ObjectAccessor.h"
 #include "World.h"
 #include "AiFactory.h"
@@ -182,8 +183,21 @@ static std::string FormatPlayerClass(uint8_t classId)
         case CLASS_MAGE:         return "Mage";
         case CLASS_WARLOCK:      return "Warlock";
         case CLASS_DRUID:        return "Druid";
+        case Hero::CLASS_HERO:   return "Hero";
         default:                 return "Unknown";
     }
+}
+
+// The same for a player: a Hero bot plays its stored profile class (Classless Hero HC10, decision 74A)
+static std::string FormatPlayerClass(Player const* player)
+{
+    uint8 const realClass = player->getClass();
+    std::string out = FormatPlayerClass(realClass);
+    uint8 const profileClass = PlayerbotAI::BotClass(player);
+    if (profileClass != realClass)
+        out += " who fights as a " + FormatPlayerClass(profileClass);
+
+    return out;
 }
 
 // Helper function to format race name for any player
@@ -824,7 +838,7 @@ std::vector<std::string> ChatHandler_GetGroupStatus(Player* bot)
                             ", Level: " + std::to_string(attacker->GetLevel()) + ", HP: " + std::to_string(attacker->GetHealth()) +
                             "/" + std::to_string(attacker->GetMaxHealth()) + ")]";
         }
-        std::string className = FormatPlayerClass(member->getClass());
+        std::string className = FormatPlayerClass(member);
         std::string raceName = FormatPlayerRace(member->getRace());
         info.push_back(
             member->GetName() +
@@ -864,7 +878,7 @@ std::vector<std::string> ChatHandler_GetVisiblePlayers(Player* bot, float radius
         scored.emplace_back(dist, SafeFormat(
             "Player: {} (Level {}, {} {}, {}, {:.0f} yards)",
             player->GetName(), player->GetLevel(),
-            FormatPlayerRace(player->getRace()), FormatPlayerClass(player->getClass()),
+            FormatPlayerRace(player->getRace()), FormatPlayerClass(player),
             player->GetTeamId() == TEAM_ALLIANCE ? "Alliance" : "Horde", dist));
     }
 
@@ -973,8 +987,8 @@ std::string ChatHandler_GetCombatSummary(Player* bot)
     bool inCombat = bot->IsInCombat();
     Unit* victim = bot->GetVictim();
 
-    // Class-specific resource reporting
-    auto classId = bot->getClass();
+    // Class-specific resource reporting; a Hero bot reports its profile class's resource (Classless Hero HC10)
+    auto classId = PlayerbotAI::BotClass(bot);
 
     auto printResource = [&](std::ostringstream& oss) {
         switch (classId)
@@ -2058,7 +2072,7 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
     std::string botAreaName         = botCurrentArea ? botAI->GetLocalizedAreaName(botCurrentArea): "UnknownArea";
     std::string botZoneName         = botCurrentZone ? botAI->GetLocalizedAreaName(botCurrentZone): "UnknownZone";
     std::string botMapName          = OllamaContinentName(bot);
-    std::string botClass            = botAI->GetChatHelper()->FormatClass(bot->getClass());
+    std::string botClass            = Roleplay_ClassForPrompt(bot);
     std::string botRace             = botAI->GetChatHelper()->FormatRace(bot->getRace());
     std::string botRole             = CleanRoleForPrompt(ChatHelper::FormatClass(bot, AiFactory::GetPlayerSpecTab(bot)));
     std::string botGender           = (botGenderByte == 0 ? "Male" : "Female");
@@ -2069,7 +2083,7 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
 
     std::string playerName          = player->GetName();
     uint32_t playerLevel            = player->GetLevel();
-    std::string playerClass         = botAI->GetChatHelper()->FormatClass(player->getClass());
+    std::string playerClass         = Roleplay_ClassForPrompt(player);
     std::string playerRace          = botAI->GetChatHelper()->FormatRace(player->getRace());
     std::string playerRole          = CleanRoleForPrompt(ChatHelper::FormatClass(player, AiFactory::GetPlayerSpecTab(player)));
     uint8_t playerGenderByte        = player->getGender();
@@ -2202,12 +2216,12 @@ std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textE
         g_EmoteReactionPromptTemplate,
         fmt::arg("bot_name", bot->GetName()),
         fmt::arg("bot_level", bot->GetLevel()),
-        fmt::arg("bot_class", botAI->GetChatHelper()->FormatClass(bot->getClass())),
+        fmt::arg("bot_class", Roleplay_ClassForPrompt(bot)),
         fmt::arg("bot_race", botAI->GetChatHelper()->FormatRace(bot->getRace())),
         fmt::arg("bot_personality", personalityPrompt),
         fmt::arg("bot_personality_name", personality),
         fmt::arg("player_name", player->GetName()),
-        fmt::arg("player_class", botAI->GetChatHelper()->FormatClass(player->getClass())),
+        fmt::arg("player_class", Roleplay_ClassForPrompt(player)),
         fmt::arg("player_race", botAI->GetChatHelper()->FormatRace(player->getRace())),
         fmt::arg("emote_name", emoteName));
 
