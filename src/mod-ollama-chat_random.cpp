@@ -145,7 +145,7 @@ namespace
             g_RandomChatterPromptTemplate,
             fmt::arg("bot_name", bot->GetName()),
             fmt::arg("bot_level", bot->GetLevel()),
-            fmt::arg("bot_class", botAI->GetChatHelper()->FormatClass(bot->getClass())),
+            fmt::arg("bot_class", Roleplay_ClassForPrompt(bot)),
             fmt::arg("bot_race", botAI->GetChatHelper()->FormatRace(bot->getRace())),
             fmt::arg("bot_gender", bot->getGender() == 0 ? "Male" : "Female"),
             fmt::arg("bot_role", CleanRoleForPrompt(ChatHelper::FormatClass(bot, AiFactory::GetPlayerSpecTab(bot)))),

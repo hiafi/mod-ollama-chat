@@ -318,7 +318,7 @@ std::string OllamaBotEventChatter::BuildPrompt(Player* bot, std::string promptTe
         promptTemplate,
         fmt::arg("bot_name", bot->GetName()),
         fmt::arg("bot_level", bot->GetLevel()),
-        fmt::arg("bot_class", ai->GetChatHelper()->FormatClass(bot->getClass())),
+        fmt::arg("bot_class", Roleplay_ClassForPrompt(bot)),
         fmt::arg("bot_race", ai->GetChatHelper()->FormatRace(bot->getRace())),
         fmt::arg("bot_gender", bot->getGender() == GENDER_MALE ? "Male" : "Female"),
         fmt::arg("bot_role", CleanRoleForPrompt(ChatHelper::FormatClass(bot, AiFactory::GetPlayerSpecTab(bot)))),

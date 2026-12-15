@@ -2,9 +2,11 @@
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat-utilities.h"
 
+#include "ChatHelper.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "Player.h"
+#include "PlayerbotAI.h"
 #include "SharedDefines.h"
 
 #include <algorithm>
@@ -188,7 +190,8 @@ std::string Roleplay_BuildVoicePrompt(Player* bot)
 
     if (g_RoleplayUseClassVoice)
     {
-        auto it = g_classVoice.find(bot->getClass());
+        // A Hero bot speaks with its profile class's voice (Classless Hero HC10)
+        auto it = g_classVoice.find(PlayerbotAI::BotClass(bot));
         if (it != g_classVoice.end())
             out += " " + it->second;
     }
@@ -288,4 +291,15 @@ bool Roleplay_UseRoleplayVariations()
 {
     return g_RoleplayEnable && g_RoleplayStrictness >= 2 &&
            !g_RoleplayPromptVariations.empty();
+}
+
+std::string Roleplay_ClassForPrompt(Player const* player)
+{
+    uint8 const realClass = player->getClass();
+    std::string out = ChatHelper::FormatClass(realClass);
+    uint8 const profileClass = PlayerbotAI::BotClass(player);
+    if (profileClass != realClass)
+        out += " who fights as a " + ChatHelper::FormatClass(profileClass);
+
+    return out;
 }

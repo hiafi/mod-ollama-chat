@@ -7,6 +7,8 @@
 #include "Creature.h"
 #include "Group.h"
 #include "GroupReference.h"
+#include "HeroMechanics.h"
+#include "HeroProfileRules.h"
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
@@ -108,8 +110,16 @@ namespace
         return "dps";
     }
 
+    // A Hero bot (Classless Hero HC10) holds every pool, so it answers by its
+    // profile class's main power: no mana line for a warrior, rogue or death
+    // knight profile. Its form is left out, as a stock druid shows mana in
+    // any form. Everyone else keeps the pool test.
     bool UsesMana(Player* p)
     {
+        uint8 const cls = PlayerbotAI::BotClass(p);
+        if (p->getClass() == Hero::CLASS_HERO && cls != Hero::CLASS_HERO &&
+            ai::hero_profile::ProfilePowerType(cls, FORM_NONE) != POWER_MANA)
+            return false;
         return p->GetMaxPower(POWER_MANA) > 0;
     }
 
