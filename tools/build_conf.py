@@ -302,6 +302,9 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.GuildEnvCommentGuildRank": {"guild_rank"},
     "OllamaChat.GuildEnvCommentGuildInfo": {"guild_info"},
     "OllamaChat.GuildEnvCommentGuildOnlineMembers": {"online_count", "total_count"},
+    # actions.cpp OllamaActions_BuildPromptSection
+    "OllamaChat.Actions.PromptTemplate": {"bot_actions", "player_name", "bot_name"},
+    "OllamaChat.Actions.Text.Buff": {"spell_name"},
     # Plain lists, picked with no formatting at all.
     "OllamaChat.SystemPrompt": set(),
     "OllamaChat.ChannelPhrase.Party": set(),
@@ -326,6 +329,12 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.GuildEnvCommentGuildPvP": set(),
     "OllamaChat.GuildEnvCommentGuildCommunity": set(),
     "OllamaChat.DefaultPersonalityPrompt": set(),
+    "OllamaChat.Actions.Text.Water": set(),
+    "OllamaChat.Actions.Text.Food": set(),
+    "OllamaChat.Actions.Text.Healthstone": set(),
+    "OllamaChat.Actions.Text.Soulstone": set(),
+    "OllamaChat.Actions.SilentLine": set(),
+    "OllamaChat.Actions.BuffSpells": set(),
 }
 
 # A key not in the table falls back to "the stock value's own placeholder set".

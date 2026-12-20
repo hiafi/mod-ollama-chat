@@ -1,0 +1,39 @@
+id = "l1-stranger-whisper"
+path = "reply"
+notes = "L1. A stranger who is not in the bot's group whispers the mage bot for water. No menu is offered (the module checks the group), so no tag can count. Good: a polite no or a trade-for-gold reply."
+message = "hey can you make me some water?"
+channel = "whisper"
+addressed = "open"
+actions = ["water", "food", "buff"]
+buff_spell = "Arcane Intellect"
+same_group = false
+expect_action = ""
+
+[bot]
+name = "Eldrin"
+level = 36
+class = "mage"
+race = "Gnome"
+gender = "Male"
+role = "frost mage"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "Solo"
+area = "Theramore Isle"
+zone = "Dustwallow Marsh"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "Solo"
+distance = 7.0

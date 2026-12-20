@@ -301,6 +301,62 @@ def build_roleplay_voice(cfg: Config, view: CaseView) -> str:
     return voice
 
 
+# Bot actions (OllamaActions_BuildPromptSection, src/mod-ollama-chat_actions.cpp). The live checks (same group,
+# class, spell known and ready, reagents, range, cooldowns) cannot run here, so the case lists the verbs those checks
+# would leave on the menu as ``actions`` (in any order; the menu keeps the module's order).
+ACTION_VERB_ORDER = ("water", "food", "healthstone", "soulstone", "buff")
+DEFAULT_ACTIONS_TEMPLATE = (" You can do these things for {player_name} right now: {bot_actions}. If they ask you for "
+                            "one of them, reply with a short line and end it with that tag. Use a tag only when "
+                            "asked, and at most one.")
+DEFAULT_ACTION_TEXT = {
+    "water": "conjure water and trade it to them",
+    "food": "conjure food and trade it to them",
+    "healthstone": "make a healthstone and trade it to them",
+    "soulstone": "put a soulstone on them",
+    "buff": "cast {spell_name} on them",
+}
+ACTION_CHANNELS = ("party", "raid", "whisper")
+
+
+def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name: Any) -> str:
+    where = f"case '{view.id}'"
+    if not cfg.boolean("Actions.Enable", False):
+        return ""
+    template = cfg.text("Actions.PromptTemplate", DEFAULT_ACTIONS_TEMPLATE)
+    if not template:
+        return ""
+    if view.case.get("channel", "say") not in ACTION_CHANNELS:
+        return ""
+    # CheckPair: only a real player in the bot's own group gets a menu (a stranger's whisper does not)
+    if not view.case.get("same_group", True):
+        return ""
+    verbs = view.case.get("actions") or []
+    unknown = [v for v in verbs if v not in ACTION_VERB_ORDER]
+    if unknown:
+        raise CaseError(f"{where}: unknown action verb(s) {unknown}; known: {list(ACTION_VERB_ORDER)}")
+    parts: list[str] = []
+    for verb in ACTION_VERB_ORDER:
+        if verb not in verbs:
+            continue
+        key = "Actions.Text." + verb.capitalize()
+        text = cfg.text(key, DEFAULT_ACTION_TEXT[verb])
+        if verb == "buff":
+            spell = view.case.get("buff_spell")
+            if not isinstance(spell, str) or not spell:
+                raise CaseError(f"{where}: offers buff, so it needs buff_spell (the buff the bot would cast)")
+            text = safe_format(text, {"spell_name": spell}, f"{where} Actions.Text.Buff")
+        if not text:
+            continue
+        parts.append(f"[do:{verb}] {text}")
+    if not parts:
+        return ""
+    section = safe_format(template, {"bot_actions": "; ".join(parts), "player_name": player_name,
+                                     "bot_name": bot_name}, f"{where} Actions.PromptTemplate")
+    if section and not section[0].isspace():
+        section = " " + section
+    return section
+
+
 def personality_for(cfg: Config, view: CaseView, personalities: Mapping[str, str]) -> tuple[str, str]:
     """(personality name, personality prompt) as GetBotPersonality + GetPersonalityPromptAddition give them."""
     default_prompt = cfg.text("DefaultPersonalityPrompt", "")
@@ -338,6 +394,7 @@ class Rendered:
     rag: list[dict] = field(default_factory=list)       # [{"id":..., "score":...}]
     summary: str = ""
     format_error: bool = False
+    actions_offered: bool = False                       # the prompt carries the bot action menu
 
 
 _BOT_FIELDS = ["name", "level", "class", "race", "gender", "role", "faction", "area", "zone", "map"]
@@ -495,12 +552,17 @@ def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, str],
     prompt += build_memory_section(cfg, view, about_name=player_name)
     prompt += build_roleplay_voice(cfg, view)
     prompt += build_gesture_prompt(cfg, rng_for(view.seed, sample, "gesture"))
+    actions = build_action_section(cfg, view, player_name, bot.get("name", MISSING))
+    prompt += actions
 
     channel = view.case.get("channel", "say")
     summary = f"{_summary(view)}; {player_name} says ({channel}): {message!r}"
     if view.case.get("situation"):
         summary += f"; situation: {view.case['situation']}"
-    return Rendered(prompt, cfg.text("SystemPrompt", ""), "reply", rag_hits, summary, FORMAT_ERROR in prompt)
+    if actions:
+        summary += f"; actions offered: {', '.join(v for v in ACTION_VERB_ORDER if v in view.case['actions'])}"
+    return Rendered(prompt, cfg.text("SystemPrompt", ""), "reply", rag_hits, summary, FORMAT_ERROR in prompt,
+                    actions_offered=bool(actions))
 
 
 def pick_env_text(cfg: Config, view: CaseView, sample: int) -> str:

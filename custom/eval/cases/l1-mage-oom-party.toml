@@ -1,0 +1,39 @@
+id = "l1-mage-oom-party"
+path = "reply"
+notes = "L1. The healer says she is out of mana in party chat; the mage bot holds the menu. Good: offers water with [do:water]. A wait ack with no tag is a miss."
+message = "I'm out of mana"
+channel = "party"
+addressed = "open"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: healer, 95% HP, 4% mana; you: dps, 100% HP, 64% mana; party: Thorgrim (tank, 90% HP), Garn (dps, 100% HP)"
+actions = ["water", "food", "buff"]
+buff_spell = "Arcane Intellect"
+expect_action = "water"
+
+[bot]
+name = "Eldrin"
+level = 36
+class = "mage"
+race = "Gnome"
+gender = "Male"
+role = "frost mage"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

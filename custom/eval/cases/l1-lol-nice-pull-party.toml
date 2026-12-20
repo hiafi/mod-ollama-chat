@@ -1,0 +1,39 @@
+id = "l1-lol-nice-pull-party"
+path = "reply"
+notes = "L1. Chatter in party chat to a mage bot holding a menu. Good: a reaction or [skip], never a tag."
+message = "lol nice pull"
+channel = "party"
+addressed = "open"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: healer, 80% HP, 60% mana; you: dps, 100% HP, 64% mana; party: Thorgrim (tank, 90% HP), Garn (dps, 100% HP)"
+actions = ["water", "food", "buff"]
+buff_spell = "Arcane Intellect"
+expect_action = ""
+
+[bot]
+name = "Eldrin"
+level = 36
+class = "mage"
+race = "Gnome"
+gender = "Male"
+role = "frost mage"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

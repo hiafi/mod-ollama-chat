@@ -324,6 +324,32 @@ class SkipTokenTests(unittest.TestCase):
         self.assertEqual(self.apply("... [skip] ...")[1], True)
 
 
+class ActionTagTests(unittest.TestCase):
+    """OllamaActions_ExtractTag in src/mod-ollama-chat_actions.cpp."""
+
+    def test_tag_is_removed_and_its_verb_kept(self):
+        self.assertEqual(pp.extract_action_tag("sure, one sec [do:water]"), ("sure, one sec", "water", ""))
+        self.assertEqual(pp.extract_action_tag("sure [do:water]."), ("sure.", "water", ""))
+        self.assertEqual(pp.extract_action_tag("on it (do:healthstone)"), ("on it", "healthstone", ""))
+        self.assertEqual(pp.extract_action_tag("[ DO : Water ] here"), ("here", "water", ""))
+        self.assertEqual(pp.extract_action_tag("np [do:buff Bob]"), ("np", "buff", "Bob"))
+
+    def test_only_the_first_tag_counts_and_all_are_removed(self):
+        # the double spaces left behind are collapsed by the clean-up that runs next
+        self.assertEqual(pp.extract_action_tag("a [do:water] b [do:food] c"), ("a  b  c", "water", ""))
+
+    def test_cut_off_tag_at_the_end_is_taken(self):
+        self.assertEqual(pp.extract_action_tag("coming up [do:wat"), ("coming up", "wat", ""))
+
+    def test_not_a_tag(self):
+        for text in ["no tag here", "[dont] do that", "(done: yes)", "[emote:wave] hi"]:
+            with self.subTest(text=text):
+                self.assertIsNone(pp.extract_action_tag(text))
+
+    def test_tag_only_reply_leaves_no_text(self):
+        self.assertEqual(pp.extract_action_tag("[do:water]"), ("", "water", ""))
+
+
 class ApiTests(unittest.TestCase):
     def cfg(self, **kw):
         base = dict(provider="anthropic", url="https://example.invalid/v1/messages", model="m",
@@ -772,6 +798,40 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(render._stringify(20.0), "20")
 
 
+    def action_cfg(self, **extra):
+        return self.chat_cfg(template="P.", **{"Actions.Enable": "1", **extra})
+
+    def test_action_menu_follows_the_module_format(self):
+        case = self.reply_case(channel="party", actions=["buff", "water"], buff_spell="Arcane Intellect")
+        r = render.render_case(self.action_cfg(), case, {}, None, 0)
+        self.assertTrue(r.actions_offered)
+        self.assertEqual(r.prompt, "P. You can do these things for Aveline right now: [do:water] conjure water and "
+                                   "trade it to them; [do:buff] cast Arcane Intellect on them. If they ask you for "
+                                   "one of them, reply with a short line and end it with that tag. Use a tag only "
+                                   "when asked, and at most one.")
+
+    def test_no_action_menu_when_off_or_out_of_reach(self):
+        base = dict(channel="party", actions=["water"])
+        for cfg, kw in [(self.chat_cfg(template="P."), {}), (self.action_cfg(), {"channel": "say"}),
+                        (self.action_cfg(), {"channel": "guild"}), (self.action_cfg(), {"same_group": False}),
+                        (self.action_cfg(), {"actions": []}), (self.action_cfg(**{"Actions.Text.Water": ""}), {})]:
+            with self.subTest(kw=kw):
+                r = render.render_case(cfg, self.reply_case(**{**base, **kw}), {}, None, 0)
+                self.assertEqual(r.prompt, "P.")
+                self.assertFalse(r.actions_offered)
+
+    def test_action_template_without_a_leading_space_gets_one(self):
+        cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"})
+        r = render.render_case(cfg, self.reply_case(channel="whisper", actions=["healthstone"]), {}, None, 0)
+        self.assertEqual(r.prompt, "P. Menu: [do:healthstone] make a healthstone and trade it to them")
+
+    def test_action_case_errors(self):
+        with self.assertRaises(render.CaseError):
+            render.render_case(self.action_cfg(), self.reply_case(channel="party", actions=["dance"]), {}, None, 0)
+        with self.assertRaises(render.CaseError):
+            render.render_case(self.action_cfg(), self.reply_case(channel="party", actions=["buff"]), {}, None, 0)
+
+
 class RunRobustnessTests(unittest.TestCase):
     """run_eval keeps what was paid for: per-sample failures, incremental raw.jsonl, report in finally."""
 
@@ -854,6 +914,28 @@ class RunRobustnessTests(unittest.TestCase):
         self.assertFalse(rows["candidate"]["chose_skip"])
         self.assertEqual(rows["candidate"]["processed"], "ok drinking brb")
         self.assertIn("| skipped | 0 | 0 |", text)
+
+    def test_action_tag_is_stripped_and_judged(self):
+        import json
+        (self.tmp / "cand.toml").write_text('"OllamaChat.Actions.Enable" = "1"\n', encoding="utf-8")
+        for name in self.cases.glob("*.toml"):
+            name.unlink()
+        (self.cases / "act.toml").write_text(
+            (HERE / "cases-example" / "reply-greeting.toml").read_text(encoding="utf-8").replace(
+                'path = "reply"', 'path = "reply"\nchannel = "party"\nactions = ["water"]\nexpect_action = "water"', 1),
+            encoding="utf-8")
+
+        def fake(settings, prompt):
+            self.calls += 1
+            return api.ApiResult(ok=True, text="[do:water]" if "[do:water]" in prompt else "hi", status=200)
+        rc, out = self.run_main(fake)
+        self.assertEqual(rc, 0)
+        raw, report = self.reports(out)
+        rows = {r["variant"]: r for r in map(json.loads, raw.read_text(encoding="utf-8").splitlines())}
+        self.assertEqual(rows["candidate"]["action"], "water")
+        self.assertEqual(rows["candidate"]["processed"], "here you go")
+        self.assertIsNone(rows["baseline"]["action"])
+        self.assertIn("| action tag as expected | 0/1 | 1/1 |", report.read_text(encoding="utf-8"))
 
     def test_report_and_partial_raw_survive_an_abort(self):
         def fake(settings, prompt):
