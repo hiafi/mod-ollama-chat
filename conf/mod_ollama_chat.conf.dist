@@ -720,6 +720,85 @@ OllamaChat.Situation.EventWindowSeconds = 90
 OllamaChat.Situation.RaidSummaryAbove = 5
 
 # --------------------------------------------
+# BOT ACTIONS
+# --------------------------------------------
+
+# OllamaChat.Actions.Enable
+#     Description: Lets a bot act on what a real player asks it for in chat: conjure water or food and trade it over,
+#                  make a healthstone and trade it, put a soulstone on them, or buff them. Only a real (non-bot)
+#                  player in the bot's own group can ask, in party or raid chat or in a whisper to the bot. The reply
+#                  prompt then carries a short menu (Actions.PromptTemplate) of the things this bot can do for them
+#                  right now: it knows the spell, has the mana and reagents (or already holds the item), is out of
+#                  combat and in range, and the action is not on cooldown. The model may end its line with one tag
+#                  such as [do:water]; the tag is never said in chat. Everything is checked again when the reply
+#                  arrives, and the line is said without the action if anything changed. Items are handed over in a
+#                  trade window the bot opens: the player accepts the request, and then the trade.
+#                  With no menu (feature off, the speaker is a bot or not grouped, another channel, nothing to offer)
+#                  the prompt is exactly as it is without this feature. `.ollama action` runs an action without the
+#                  model, and works with this off; `.ollama status` counts them.
+#                  Needs mod-playerbots trading on: with Playerbots.EnableRandomBotTrading = 0 a random bot cancels
+#                  every trade window it is in.
+#     Default:     0 (off)
+OllamaChat.Actions.Enable = 0
+
+# OllamaChat.Actions.PromptTemplate
+#     Description: Appended to the reply prompt when the bot has something to offer. {bot_actions} is the menu, one
+#                  entry per action separated by '; ', each its tag and its Actions.Text.* line (for example
+#                  "[do:water] conjure water and trade it to them; [do:buff] cast Arcane Intellect on them").
+#     Placeholders (named): {bot_actions} {player_name} {bot_name}
+#     Default:     " You can do these things for {player_name} right now: {bot_actions}. If they ask you for one of
+#                  them, reply with a short line and end it with that tag. Use a tag only when asked, and at most one."
+OllamaChat.Actions.PromptTemplate = " You can do these things for {player_name} right now: {bot_actions}. If they ask you for one of them, reply with a short line and end it with that tag. Use a tag only when asked, and at most one."
+
+# OllamaChat.Actions.Text.*
+#     Description: How each action is described in the menu, after its tag. An empty text takes that action off the
+#                  menu (the bot never offers it). Text.Buff may name the spell the bot would cast with {spell_name};
+#                  the others are used as written.
+#       water        conjure water and trade it          (mage: Conjure Refreshment or Conjure Water)
+#       food         conjure food and trade it           (mage: Conjure Refreshment or Conjure Food)
+#       healthstone  make a healthstone and trade it     (warlock: Create Healthstone, or one it already holds)
+#       soulstone    put a soulstone on the asker        (warlock: Create Soulstone, or one it already holds)
+#       buff         cast a buff on the asker            (any class: the first of Actions.BuffSpells it can give)
+OllamaChat.Actions.Text.Water = "conjure water and trade it to them"
+OllamaChat.Actions.Text.Food = "conjure food and trade it to them"
+OllamaChat.Actions.Text.Healthstone = "make a healthstone and trade it to them"
+OllamaChat.Actions.Text.Soulstone = "put a soulstone on them"
+OllamaChat.Actions.Text.Buff = "cast {spell_name} on them"
+
+# OllamaChat.Actions.SilentLine
+#     Description: What the bot says when its reply was only the tag. Empty: it acts without a word.
+#     Default:     "here you go"
+OllamaChat.Actions.SilentLine = "here you go"
+
+# OllamaChat.Actions.BuffSpells
+#     Description: The buffs a bot may give for [do:buff], by spell name (English), comma-separated, in order of
+#                  preference. The bot gives the first one it knows and can cast now, that the asker does not already
+#                  have (any rank, or one it would not stack with), and that the asker can use (intellect, spirit and
+#                  mana regeneration only go to mana users). The bot's best rank is cast, on the asker.
+#     Default:     "Power Word: Fortitude,Mark of the Wild,Arcane Intellect,Blessing of Kings,Blessing of Wisdom,
+#                  Blessing of Might,Divine Spirit,Shadow Protection,Thorns"
+OllamaChat.Actions.BuffSpells = "Power Word: Fortitude,Mark of the Wild,Arcane Intellect,Blessing of Kings,Blessing of Wisdom,Blessing of Might,Divine Spirit,Shadow Protection,Thorns"
+
+# OllamaChat.Actions.CooldownSeconds
+#     Description: After a bot starts an action for someone, it does not offer or do the same action for the same
+#                  person again for this many seconds. The cooldown starts when the action starts, not when the tag
+#                  is written.
+#     Default:     60
+OllamaChat.Actions.CooldownSeconds = 60
+
+# OllamaChat.Actions.TradeRange
+#     Description: How close (in yards) the asker must be for the bot to offer and hand over an item. The game's own
+#                  trade distance (11.11 yards) is the ceiling. The bot does not walk over.
+#     Default:     10
+OllamaChat.Actions.TradeRange = 10
+
+# OllamaChat.Actions.TradeTimeoutSeconds
+#     Description: How long the bot waits for the player to accept its trade request, and then the trade itself,
+#                  before it cancels.
+#     Default:     30
+OllamaChat.Actions.TradeTimeoutSeconds = 30
+
+# --------------------------------------------
 # ENVIRONMENTAL/CONTEXTUAL TEMPLATES
 # --------------------------------------------
 

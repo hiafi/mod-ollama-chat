@@ -22,6 +22,10 @@ public:
     // because there was no way to ask it what it thought it was doing.
     static bool HandleOllamaStatusCommand(ChatHandler* handler);
     static bool HandleOllamaTestCommand(ChatHandler* handler, Acore::ChatCommands::Tail prompt);
+
+    // Runs a bot action (OllamaChat.Actions.*) through the same validation and queue as a chat tag, without the LLM.
+    static bool HandleOllamaActionCommand(ChatHandler* handler, std::string botName, std::string verb,
+                                          Optional<std::string> askerName);
 };
 
 #endif // MOD_OLLAMA_CHAT_COMMAND_H

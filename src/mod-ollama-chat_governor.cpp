@@ -45,6 +45,9 @@ namespace
         // the next thing that person says in that scope is a continuation, not
         // ambient chatter, so it bypasses the pacing cooldowns.
         std::unordered_map<uint64_t, std::unordered_map<std::string, TimePoint>> conversations;
+
+        // OllamaChat.Actions cooldowns: asker guid -> verb -> when this bot last started that action for them.
+        std::unordered_map<uint64_t, std::unordered_map<std::string, TimePoint>> actions;
     };
 
     struct ScopeState
@@ -577,6 +580,31 @@ bool Governor_TryConsumeEventCooldown(ObjectGuid botGuid)
     return true;
 }
 
+// --- bot actions ----------------------------------------------------------
+
+bool Governor_ActionReady(ObjectGuid botGuid, ObjectGuid askerGuid, const std::string& verb,
+                          uint32_t cooldownSeconds)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+
+    auto bot = g_bots.find(botGuid.GetRawValue());
+    if (bot == g_bots.end())
+        return true;
+
+    auto asker = bot->second.actions.find(askerGuid.GetRawValue());
+    if (asker == bot->second.actions.end())
+        return true;
+
+    auto last = asker->second.find(verb);
+    return last == asker->second.end() || SecondsSince(last->second, Clock::now()) >= double(cooldownSeconds);
+}
+
+void Governor_NoteAction(ObjectGuid botGuid, ObjectGuid askerGuid, const std::string& verb)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_bots[botGuid.GetRawValue()].actions[askerGuid.GetRawValue()][verb] = Clock::now();
+}
+
 // --- maintenance ----------------------------------------------------------
 
 void Governor_OnPlayerLogout(ObjectGuid guid)
@@ -591,6 +619,7 @@ void Governor_OnPlayerLogout(ObjectGuid guid)
     {
         state.emoteReactions.erase(raw);
         state.conversations.erase(raw);
+        state.actions.erase(raw);
     }
 }
 
@@ -639,6 +668,15 @@ void Governor_Update()
                           : std::next(sit);
 
             pit = pit->second.empty() ? bot.conversations.erase(pit) : std::next(pit);
+        }
+
+        const double actionStaleAfter = std::max<double>(staleAfter, double(g_ActionsCooldownSeconds));
+        for (auto pit = bot.actions.begin(); pit != bot.actions.end(); )
+        {
+            for (auto vit = pit->second.begin(); vit != pit->second.end(); )
+                vit = (SecondsSince(vit->second, now) > actionStaleAfter) ? pit->second.erase(vit) : std::next(vit);
+
+            pit = pit->second.empty() ? bot.actions.erase(pit) : std::next(pit);
         }
     }
 

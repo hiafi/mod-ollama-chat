@@ -28,6 +28,7 @@
 #include <ctime>
 #include "DatabaseEnv.h"
 #include "mod-ollama-chat_handler.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_api.h"
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_config.h"
@@ -1844,9 +1845,10 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         // Not named, but this bot already answered this person here: the line is a turn in that exchange.
         const bool botInConversation = !botNamed && !senderIsBot &&
             Governor_InConversation(bot->GetGUID(), player->GetGUID(), scopeKey);
+        bool actionsOffered = false;
         std::string prompt = GenerateBotPrompt(bot, msg, player, sourceLocal,
                                                channel ? channel->GetName() : std::string(), botNamed,
-                                               botInConversation);
+                                               botInConversation, &actionsOffered);
         if (prompt.empty())
             continue;
 
@@ -1868,6 +1870,9 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         request.triggerBotReplies = (sourceLocal != SRC_WHISPER_LOCAL);
         request.recordHistory     = !senderIsBot;
         request.updateSentiment   = !senderIsBot && g_EnableSentimentTracking;
+        request.actionsOffered    = actionsOffered;
+        if (actionsOffered)
+            request.actionSilentLine = g_ActionsSilentLine;
 
         if (!OllamaDispatch_Submit(std::move(request)) && g_DebugEnabled)
         {
@@ -2040,7 +2045,7 @@ static std::string AddressedPhrase(ChatChannelSourceLocal source, bool named, bo
 
 std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* player,
                               ChatChannelSourceLocal source, std::string const& channelName, bool named,
-                              bool inConversation)
+                              bool inConversation, bool* outActionsOffered)
 {  
     if (!bot || !player) {
         return "";
@@ -2183,6 +2188,14 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
     // Let the model gesture. The tag is parsed back out and stripped before
     // the line is spoken, so it never reaches chat as text.
     prompt += Expression_BuildGesturePrompt();
+
+    // What this bot can do for the speaker right now (OllamaChat.Actions.*). Empty, and the prompt unchanged, unless
+    // the feature is on and a real player in the bot's group asked in party, raid or a whisper.
+    std::string const actions = OllamaActions_BuildPromptSection(bot, player, source);
+    if (outActionsOffered)
+        *outActionsOffered = !actions.empty();
+
+    prompt += actions;
 
     // Debug logging for full prompt including RAG information
     if (g_DebugEnabled && g_DebugShowFullPrompt) {

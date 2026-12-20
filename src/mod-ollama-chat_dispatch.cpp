@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_dispatch.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_api.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_expression.h"
@@ -64,6 +65,8 @@ namespace
         OllamaChatRequest request;
         std::string       text;
         uint32_t          emoteId = 0;
+        std::string       actionVerb;   // a valid [do:...] tag from the reply, if any
+        std::string       actionArg;
         Clock::time_point deliverAt;
     };
 
@@ -127,6 +130,19 @@ namespace
             raw = std::move(probe);     // a token inside a longer reply is already stripped
         }
 
+        // The action tag comes out before the clean-up, so markdown and quote handling never see it. Every
+        // [do:...] is removed from the line; only the first counts, and only when it names a known verb.
+        std::string actionVerb;
+        std::string actionArg;
+        if (task.request.actionsOffered && OllamaActions_ExtractTag(raw, actionVerb, actionArg) &&
+            !OllamaActions_IsKnownVerb(actionVerb))
+        {
+            LOG_DEBUG("module.ollamachat", "[Ollama Chat] Bot {} tagged an unknown action '{}'; dropped.",
+                      task.request.botName, actionVerb);
+            actionVerb.clear();
+            actionArg.clear();
+        }
+
         uint32_t emoteId = 0;
         std::string text = ProcessLlmResponse(raw, task.request.botName, &emoteId);
 
@@ -144,7 +160,11 @@ namespace
             text = std::move(filtered);
         }
 
-        if (text.empty())
+        // A reply that was only the tag still acts; the bot says the configured line, or nothing.
+        if (text.empty() && !actionVerb.empty())
+            text = task.request.actionSilentLine;
+
+        if (text.empty() && actionVerb.empty())
         {
             ++g_droppedEmpty;
             if (g_DebugEnabled)
@@ -158,6 +178,8 @@ namespace
         completion.request = task.request;
         completion.text    = std::move(text);
         completion.emoteId = emoteId;
+        completion.actionVerb = std::move(actionVerb);
+        completion.actionArg  = std::move(actionArg);
 
         uint32_t delayMs = 0;
         if (g_EnableTypingSimulation)
@@ -355,6 +377,18 @@ namespace
             return;
 
         const ObjectGuid botGuid = bot->GetGUID();
+
+        // The action is judged before the line, on its own: a line the governor holds back, or one with nowhere to
+        // go, still answers a request the player made. Validation fails quietly; the line is then said without it.
+        if (!c.actionVerb.empty())
+        {
+            Player* asker = ObjectAccessor::FindPlayer(ObjectGuid(c.request.targetGuid));
+            std::string reason;
+            OllamaActions_Request(bot, asker, c.actionVerb, c.actionArg, false, reason);
+        }
+
+        if (c.text.empty())
+            return;
 
         // Direct address: the bot owes this person an answer, so it skips the
         // suppressions that exist to pace ambient chatter. Decided at submit
