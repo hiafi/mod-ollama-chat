@@ -304,7 +304,7 @@ def build_roleplay_voice(cfg: Config, view: CaseView) -> str:
 # Bot actions (OllamaActions_BuildPromptSection, src/mod-ollama-chat_actions.cpp). The live checks (same group,
 # class, spell known and ready, reagents, range, cooldowns) cannot run here, so the case lists the verbs those checks
 # would leave on the menu as ``actions`` (in any order; the menu keeps the module's order).
-ACTION_VERB_ORDER = ("water", "food", "healthstone", "soulstone", "buff")
+ACTION_VERB_ORDER = ("water", "food", "healthstone", "soulstone", "buff", "summon")
 DEFAULT_ACTIONS_TEMPLATE = (" You can do these things for {player_name} right now: {bot_actions}. If they ask you for "
                             "one of them, reply with a short line and end it with that tag. Use a tag only when "
                             "asked, and at most one.")
@@ -314,6 +314,7 @@ DEFAULT_ACTION_TEXT = {
     "healthstone": "make a healthstone and trade it to them",
     "soulstone": "put a soulstone on them",
     "buff": "cast {spell_name} on them",
+    "summon": "summon {target_name} here",
 }
 ACTION_CHANNELS = ("party", "raid", "whisper")
 
@@ -340,6 +341,16 @@ def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name
             continue
         key = "Actions.Text." + verb.capitalize()
         text = cfg.text(key, DEFAULT_ACTION_TEXT[verb])
+        if verb == "summon":
+            # SummonMenu: one entry per group member who can be summoned (the case lists them), at most four
+            targets = view.case.get("summon_targets") or []
+            if not targets:
+                raise CaseError(f"{where}: offers summon, so it needs summon_targets (the names on the menu)")
+            for name in targets[:4]:
+                entry = safe_format(text, {"target_name": name}, f"{where} Actions.Text.Summon")
+                if entry:
+                    parts.append(f"[do:summon {name}] {entry}")
+            continue
         if verb == "buff":
             spell = view.case.get("buff_spell")
             if not isinstance(spell, str) or not spell:

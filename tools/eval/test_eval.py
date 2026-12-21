@@ -825,6 +825,14 @@ class RenderTests(unittest.TestCase):
         r = render.render_case(cfg, self.reply_case(channel="whisper", actions=["healthstone"]), {}, None, 0)
         self.assertEqual(r.prompt, "P. Menu: [do:healthstone] make a healthstone and trade it to them")
 
+    def test_summon_menu_lists_each_target(self):
+        case = self.reply_case(channel="party", actions=["summon", "healthstone"], summon_targets=["Bob", "Mira"])
+        r = render.render_case(self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"}), case, {}, None, 0)
+        self.assertEqual(r.prompt, "P. Menu: [do:healthstone] make a healthstone and trade it to them; "
+                                   "[do:summon Bob] summon Bob here; [do:summon Mira] summon Mira here")
+        with self.assertRaises(render.CaseError):
+            render.render_case(self.action_cfg(), self.reply_case(channel="party", actions=["summon"]), {}, None, 0)
+
     def test_action_case_errors(self):
         with self.assertRaises(render.CaseError):
             render.render_case(self.action_cfg(), self.reply_case(channel="party", actions=["dance"]), {}, None, 0)
@@ -965,6 +973,25 @@ class RunRobustnessTests(unittest.TestCase):
         row, _ = self.run_action_case("<think>maybe [do:water]</think>ok one sec")
         self.assertIsNone(row["action"])
         self.assertEqual(row["processed"], "ok one sec")
+
+    def test_summon_tag_keeps_its_name(self):
+        import json
+        (self.tmp / "cand.toml").write_text('"OllamaChat.Actions.Enable" = "1"\n', encoding="utf-8")
+        for name in self.cases.glob("*.toml"):
+            name.unlink()
+        (self.cases / "act.toml").write_text(
+            (HERE / "cases-example" / "reply-greeting.toml").read_text(encoding="utf-8").replace(
+                'path = "reply"', 'path = "reply"\nchannel = "party"\nactions = ["summon"]\nsummon_targets = ["Bob"]'
+                '\nexpect_action = "summon bob"', 1), encoding="utf-8")
+
+        def fake(settings, prompt):
+            return api.ApiResult(ok=True, text="on it [do:summon Bob]" if "[do:summon" in prompt else "hi", status=200)
+        rc, out = self.run_main(fake)
+        self.assertEqual(rc, 0)
+        raw, report = self.reports(out)
+        rows = {r["variant"]: r for r in map(json.loads, raw.read_text(encoding="utf-8").splitlines())}
+        self.assertEqual(rows["candidate"]["action"], "summon Bob")
+        self.assertIn("| action tag as expected | 0/1 | 1/1 |", report.read_text(encoding="utf-8"))
 
     def test_expect_action_accepts_a_list(self):
         _, text = self.run_action_case("np [do:water]", expect='["", "water"]')

@@ -435,7 +435,7 @@ def process_llm_response(raw: str, bot_name: str, *, strip_markdown_on: bool = T
 # Bot actions: OllamaActions_ExtractTag (src/mod-ollama-chat_actions.cpp)
 # ---------------------------------------------------------------------------
 
-ACTION_VERBS = ("water", "food", "healthstone", "soulstone", "buff")
+ACTION_VERBS = ("water", "food", "healthstone", "soulstone", "buff", "summon")
 _MAX_TAG_LENGTH = 48
 
 

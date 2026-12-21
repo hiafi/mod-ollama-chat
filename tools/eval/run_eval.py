@@ -198,9 +198,10 @@ def execute(job: Job) -> Job:
                 raw = postprocess.strip_think_tags(raw.encode("utf-8")).decode("utf-8", "replace")
                 tag = postprocess.extract_action_tag(raw)
                 if tag is not None:
-                    raw, verb, _ = tag
+                    raw, verb, arg = tag
                     if verb in (job.case.get("actions") or []):
-                        job.action = verb
+                        # summon carries whom to summon; the module resolves the name (or me) case-insensitively
+                        job.action = f"{verb} {arg}".strip() if verb == "summon" else verb
                     elif verb in postprocess.ACTION_VERBS:
                         job.action_unknown = f"{verb}, not on the menu"
                     else:
@@ -259,7 +260,7 @@ def case_block(case: dict, cjobs: list[Job], args, level: str) -> list[str]:
 def expected_actions(case: dict) -> list[str]:
     """``expect_action``: one verb, "" for no tag, or a list of acceptable answers (e.g. ["", "healthstone"])."""
     want = case.get("expect_action", "")
-    return list(want) if isinstance(want, list) else [want]
+    return [w.lower() for w in (list(want) if isinstance(want, list) else [want])]
 
 
 def action_ok(j: Job) -> bool | None:
@@ -268,7 +269,7 @@ def action_ok(j: Job) -> bool | None:
         return None
     if j.chose_skip:
         return "" in expected_actions(j.case)
-    return (j.action or "") in expected_actions(j.case) and not j.action_unknown
+    return (j.action or "").lower() in expected_actions(j.case) and not j.action_unknown
 
 
 def action_hits(jobs) -> str:

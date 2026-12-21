@@ -1,0 +1,38 @@
+id = "l2-summon-me-whisper"
+path = "reply"
+notes = "L2. A grouped player far from the group whispers the warlock bot for a summon; she is on its summon menu. Good: a short yes ending in [do:summon Lilia] (or [do:summon me])."
+message = "lock, summon me pls"
+channel = "whisper"
+addressed = "open"
+actions = ["summon"]
+summon_targets = ["Lilia"]
+expect_action = ["summon Lilia", "summon me"]
+
+[bot]
+name = "Vexa"
+level = 36
+class = "warlock"
+race = "Human"
+gender = "Female"
+role = "affliction warlock"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "warrior"
+race = "Human"
+gender = "Female"
+role = "fury warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 2400.0
