@@ -1695,6 +1695,38 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     }
 
     
+    // Bot actions: a party or raid request that names no bot ("anyone got water?") goes to the bots that can do it,
+    // when any can; otherwise the pick is unchanged. The usual cap and weighting then pick among them. With
+    // OllamaChat.Actions.Enable off, OllamaActions_MessageVerbs is 0 and nothing changes.
+    if (!anyBotNamed && !senderIsBot && (sourceLocal == SRC_PARTY_LOCAL || sourceLocal == SRC_RAID_LOCAL))
+    {
+        const uint32_t wantedVerbs = OllamaActions_MessageVerbs(trimmedMsg);
+        if (wantedVerbs)
+        {
+            std::vector<Player*> capable;
+            for (Player* bot : candidateBots)
+            {
+                if (!bot || (g_DisableRepliesInCombat && bot->IsInCombat()))
+                    continue;
+
+                const bool botDirect =
+                    OllamaIsDirectAddress(bot, player, sourceLocal, trimmedMsg, senderIsBot, scopeKey);
+                if (OllamaActions_CanOffer(bot, player, wantedVerbs) &&
+                    Governor_CanSend(bot->GetGUID(), scopeKey, botDirect))
+                    capable.push_back(bot);
+            }
+
+            if (!capable.empty())
+            {
+                if (g_DebugEnabled)
+                    LOG_INFO("module.ollamachat",
+                             "[Ollama Chat] Action request: {} bot(s) can do it; picking among them.",
+                             capable.size());
+                finalCandidates = std::move(capable);
+            }
+        }
+    }
+
     if (finalCandidates.empty())
     {
         if(g_DebugEnabled)
@@ -1845,7 +1877,7 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         // Not named, but this bot already answered this person here: the line is a turn in that exchange.
         const bool botInConversation = !botNamed && !senderIsBot &&
             Governor_InConversation(bot->GetGUID(), player->GetGUID(), scopeKey);
-        bool actionsOffered = false;
+        uint32_t actionsOffered = 0;
         std::string prompt = GenerateBotPrompt(bot, msg, player, sourceLocal,
                                                channel ? channel->GetName() : std::string(), botNamed,
                                                botInConversation, &actionsOffered);
@@ -2045,7 +2077,7 @@ static std::string AddressedPhrase(ChatChannelSourceLocal source, bool named, bo
 
 std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* player,
                               ChatChannelSourceLocal source, std::string const& channelName, bool named,
-                              bool inConversation, bool* outActionsOffered)
+                              bool inConversation, uint32_t* outActionsOffered)
 {  
     if (!bot || !player) {
         return "";
@@ -2191,9 +2223,7 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
 
     // What this bot can do for the speaker right now (OllamaChat.Actions.*). Empty, and the prompt unchanged, unless
     // the feature is on and a real player in the bot's group asked in party, raid or a whisper.
-    std::string const actions = OllamaActions_BuildPromptSection(bot, player, source);
-    if (outActionsOffered)
-        *outActionsOffered = !actions.empty();
+    std::string const actions = OllamaActions_BuildPromptSection(bot, player, source, outActionsOffered);
 
     prompt += actions;
 

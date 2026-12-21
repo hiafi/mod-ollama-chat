@@ -67,6 +67,7 @@ namespace
         uint32_t          emoteId = 0;
         std::string       actionVerb;   // a valid [do:...] tag from the reply, if any
         std::string       actionArg;
+        bool              textIsSilentLine = false;   // the reply was only the tag; text is Actions.SilentLine
         Clock::time_point deliverAt;
     };
 
@@ -132,8 +133,13 @@ namespace
 
         // The action tag comes out before the clean-up, so markdown and quote handling never see it. Every
         // [do:...] is removed from the line; only the first counts, and only when it names a known verb.
+        // Think tags go first: a reasoning model may write a tag while it thinks ("maybe I add [do:water]"), and
+        // only the answer may act. ProcessLlmResponse would strip them, but only after the tag is taken.
         std::string actionVerb;
         std::string actionArg;
+        if (task.request.actionsOffered)
+            raw = StripThinkTags(raw);
+
         if (task.request.actionsOffered && OllamaActions_ExtractTag(raw, actionVerb, actionArg) &&
             !OllamaActions_IsKnownVerb(actionVerb))
         {
@@ -161,8 +167,12 @@ namespace
         }
 
         // A reply that was only the tag still acts; the bot says the configured line, or nothing.
+        bool textIsSilentLine = false;
         if (text.empty() && !actionVerb.empty())
+        {
             text = task.request.actionSilentLine;
+            textIsSilentLine = true;
+        }
 
         if (text.empty() && actionVerb.empty())
         {
@@ -180,6 +190,7 @@ namespace
         completion.emoteId = emoteId;
         completion.actionVerb = std::move(actionVerb);
         completion.actionArg  = std::move(actionArg);
+        completion.textIsSilentLine = textIsSilentLine;
 
         uint32_t delayMs = 0;
         if (g_EnableTypingSimulation)
@@ -379,12 +390,15 @@ namespace
         const ObjectGuid botGuid = bot->GetGUID();
 
         // The action is judged before the line, on its own: a line the governor holds back, or one with nowhere to
-        // go, still answers a request the player made. Validation fails quietly; the line is then said without it.
+        // go, still answers a request the player made. Validation fails quietly; the line is then said without it,
+        // unless the line is only the canned "here you go" for a tag-only reply, which would promise nothing.
         if (!c.actionVerb.empty())
         {
             Player* asker = ObjectAccessor::FindPlayer(ObjectGuid(c.request.targetGuid));
             std::string reason;
-            OllamaActions_Request(bot, asker, c.actionVerb, c.actionArg, false, reason);
+            if (!OllamaActions_Request(bot, asker, c.actionVerb, c.actionArg, c.request.actionsOffered, false,
+                                       reason) && c.textIsSilentLine)
+                return;
         }
 
         if (c.text.empty())

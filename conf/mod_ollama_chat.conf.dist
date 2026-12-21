@@ -736,6 +736,12 @@ OllamaChat.Situation.RaidSummaryAbove = 5
 #                  With no menu (feature off, the speaker is a bot or not grouped, another channel, nothing to offer)
 #                  the prompt is exactly as it is without this feature. `.ollama action` runs an action without the
 #                  model, and works with this off; `.ollama status` counts them.
+#                  A request that names no bot in party or raid chat goes to a bot that can do it, when one can
+#                  (Actions.Keywords.*). A tag only counts for an action that was on the bot's menu.
+#                  While an action runs, the bot's own AI is paused (it stops following, dismounts and leaves a form
+#                  that blocks the cast); it walks over to the asker first if needed (Actions.WalkRange). If the
+#                  player opens a trade with the bot first, the bot uses it. If the player changes the trade window,
+#                  the bot accepts again.
 #                  Needs mod-playerbots trading on: with Playerbots.EnableRandomBotTrading = 0 a random bot cancels
 #                  every trade window it is in.
 #     Default:     0 (off)
@@ -782,21 +788,39 @@ OllamaChat.Actions.BuffSpells = "Power Word: Fortitude,Mark of the Wild,Arcane I
 # OllamaChat.Actions.CooldownSeconds
 #     Description: After a bot starts an action for someone, it does not offer or do the same action for the same
 #                  person again for this many seconds. The cooldown starts when the action starts, not when the tag
-#                  is written.
+#                  is written. It is kept in memory only: it clears when the asker logs out.
 #     Default:     60
 OllamaChat.Actions.CooldownSeconds = 60
 
 # OllamaChat.Actions.TradeRange
-#     Description: How close (in yards) the asker must be for the bot to offer and hand over an item. The game's own
-#                  trade distance (11.11 yards) is the ceiling. The bot does not walk over.
+#     Description: How close (in yards) the bot must be to the asker to hand over an item. The game's own trade
+#                  distance (11.11 yards) is the ceiling. A bot further away walks over first (Actions.WalkRange).
 #     Default:     10
 OllamaChat.Actions.TradeRange = 10
 
 # OllamaChat.Actions.TradeTimeoutSeconds
 #     Description: How long the bot waits for the player to accept its trade request, and then the trade itself,
-#                  before it cancels.
+#                  before it cancels. At least 5.
 #     Default:     30
 OllamaChat.Actions.TradeTimeoutSeconds = 30
+
+# OllamaChat.Actions.WalkRange
+#     Description: A bot offers an action to an asker up to this many yards away, and walks over to them first when
+#                  they are out of trade or spell range (or out of sight). It gives up if it cannot get there in 20
+#                  seconds. 0: the bot only acts from where it stands.
+#     Default:     40
+OllamaChat.Actions.WalkRange = 40
+
+# OllamaChat.Actions.Keywords.*
+#     Description: Words (comma-separated, any case, a plural s also matches) that make a party or raid line a request
+#                  for that action. When such a line names no bot, the bot picked to answer is one whose menu offers
+#                  the action, if any bot's does; otherwise the usual pick. Empty: that action does not steer the pick.
+#     Default:     see below
+OllamaChat.Actions.Keywords.Water = "water,drink,mana,thirsty"
+OllamaChat.Actions.Keywords.Food = "food,hungry"
+OllamaChat.Actions.Keywords.Healthstone = "healthstone,hs,lock candy"
+OllamaChat.Actions.Keywords.Soulstone = "soulstone,ss"
+OllamaChat.Actions.Keywords.Buff = "buff,int,fort,motw,mark,kings,might,wisdom"
 
 # --------------------------------------------
 # ENVIRONMENTAL/CONTEXTUAL TEMPLATES

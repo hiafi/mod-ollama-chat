@@ -43,12 +43,13 @@ void AppendBotConversation(uint64_t botGuid, uint64_t playerGuid,
 // Prompt builders. World thread only -- they read live world state.
 // `source`, `channelName`, `named` and `inConversation` say where the line was said, whether it named this bot and
 // whether the bot is already talking with the speaker; they fill {chat_channel} and {addressed} in
-// ChatPromptTemplate. `outActionsOffered`, when given, says whether the prompt carries an action menu
-// (OllamaChat.Actions.*), so the worker knows to take [do:...] tags out of the reply.
+// ChatPromptTemplate. `outActionsOffered`, when given, gets the verbs on the action menu the prompt carries
+// (OllamaChat.Actions.*, a bit mask, 0 = none), so the worker takes [do:...] tags out of the reply and delivery acts
+// only on an offered verb.
 std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* player,
                               ChatChannelSourceLocal source = SRC_SAY_LOCAL,
                               std::string const& channelName = std::string(), bool named = false,
-                              bool inConversation = false, bool* outActionsOffered = nullptr);
+                              bool inConversation = false, uint32_t* outActionsOffered = nullptr);
 std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textEmote);
 
 // Bounded, distance-sorted snapshot helpers used by the prompt builders and

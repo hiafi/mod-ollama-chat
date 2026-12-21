@@ -165,6 +165,12 @@ extern std::string g_ActionsBuffSpells;
 extern uint32_t    g_ActionsCooldownSeconds;
 extern float       g_ActionsTradeRange;
 extern uint32_t    g_ActionsTradeTimeoutSeconds;
+extern float       g_ActionsWalkRange;
+extern std::string g_ActionsKeywordsWater;       // comma-separated words that ask for the verb
+extern std::string g_ActionsKeywordsFood;
+extern std::string g_ActionsKeywordsHealthstone;
+extern std::string g_ActionsKeywordsSoulstone;
+extern std::string g_ActionsKeywordsBuff;
 
 // --------------------------------------------
 // Personality and Prompt Data

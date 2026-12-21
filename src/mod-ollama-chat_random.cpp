@@ -206,6 +206,10 @@ OllamaBotRandomChatter::OllamaBotRandomChatter() : WorldScript("OllamaBotRandomC
 
 void OllamaBotRandomChatter::OnUpdate(uint32 diff)
 {
+    // Before the switch: an action queued by .ollama action, or one mid-trade when a reload turned the module off,
+    // must still run to its end (or its timeout) instead of leaving a trade window open.
+    OllamaActions_Update(diff);
+
     if (!g_Enable)
         return;
 
@@ -213,7 +217,6 @@ void OllamaBotRandomChatter::OnUpdate(uint32 diff)
     // early, because pending replies still have to be delivered even when
     // random chatter itself is switched off.
     OllamaDispatch_Update(diff);
-    OllamaActions_Update(diff);
 
     static uint32 maintenanceTimer = 0;
     if (maintenanceTimer <= diff)

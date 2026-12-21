@@ -24,8 +24,17 @@ class Player;
 
 // The action menu for the reply prompt, or "" when there is none: the feature is off, the speaker is a bot or not in
 // this bot's group, the channel is not party/raid/whisper, or the bot can do nothing for them right now. An empty
-// result leaves the prompt exactly as it was without the feature.
-std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source);
+// result leaves the prompt exactly as it was without the feature. `offeredVerbs`, when given, gets the verbs on the
+// menu as a bit mask (0 without a menu); pass it on to OllamaActions_Request.
+std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source,
+                                             uint32_t* offeredVerbs = nullptr);
+
+// The verbs a chat line asks for by keyword (OllamaChat.Actions.Keywords.*), as a bit mask; 0 when it names none or
+// the feature is off. Used to hand an unaddressed party/raid request to a bot that can do it.
+uint32_t OllamaActions_MessageVerbs(std::string const& message);
+
+// Whether the bot's menu for the asker would offer any of `verbs` right now.
+bool OllamaActions_CanOffer(Player* bot, Player* asker, uint32_t verbs);
 
 // Worker-safe (strings only). Removes every [do:...] tag from `text`, including the (do:...) form and stray spaces
 // inside it, and returns true when one was found: `verb` and `arg` then hold the first tag's verb (lowercase) and
@@ -36,11 +45,13 @@ bool OllamaActions_ExtractTag(std::string& text, std::string& verb, std::string&
 bool OllamaActions_IsKnownVerb(std::string const& verb);
 
 // Validates the request on the world thread and queues the action. Returns true when it was queued; otherwise
-// `reason` says why not. `fromCommand` marks the .ollama action test path (it runs even with Actions.Enable off).
+// `reason` says why not. A tag only counts for a verb in `offeredVerbs` (the menu the prompt carried).
+// `fromCommand` marks the .ollama action test path: it skips the menu rules and runs even with Actions.Enable off.
 bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verb, std::string const& arg,
-                           bool fromCommand, std::string& reason);
+                           uint32_t offeredVerbs, bool fromCommand, std::string& reason);
 
-// World tick: advances every queued action.
+// World tick: advances every queued action. Runs even with OllamaChat.Enable off, so a queued action or an open
+// trade window always finishes.
 void OllamaActions_Update(uint32_t diff);
 
 // Rebuilds the spell and item tables on the next use (after a config reload).
@@ -49,7 +60,7 @@ void OllamaActions_InvalidateCache();
 struct OllamaActionStats
 {
     uint64_t requested = 0;   // tags or commands that reached validation
-    uint64_t rejected  = 0;   // failed validation, so the reply was spoken without acting
+    uint64_t rejected  = 0;   // failed validation (at the tag or when it came up to start), so nothing was done
     uint64_t started   = 0;
     uint64_t done      = 0;
     uint64_t failed    = 0;   // started, but a step failed or timed out

@@ -340,6 +340,12 @@ std::string g_ActionsBuffSpells;
 uint32_t    g_ActionsCooldownSeconds        = 60;
 float       g_ActionsTradeRange             = 10.0f;
 uint32_t    g_ActionsTradeTimeoutSeconds    = 30;
+float       g_ActionsWalkRange              = 40.0f;
+std::string g_ActionsKeywordsWater;
+std::string g_ActionsKeywordsFood;
+std::string g_ActionsKeywordsHealthstone;
+std::string g_ActionsKeywordsSoulstone;
+std::string g_ActionsKeywordsBuff;
 
 // --------------------------------------------
 // Personality and Prompt Data
@@ -793,6 +799,17 @@ void LoadOllamaChatConfig()
     g_ActionsCooldownSeconds          = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.CooldownSeconds", 60);
     g_ActionsTradeRange               = sConfigMgr->GetOption<float>("OllamaChat.Actions.TradeRange", 10.0f);
     g_ActionsTradeTimeoutSeconds      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.TradeTimeoutSeconds", 30);
+    g_ActionsWalkRange                = sConfigMgr->GetOption<float>("OllamaChat.Actions.WalkRange", 40.0f);
+    g_ActionsKeywordsWater            = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Water",
+        "water,drink,mana,thirsty");
+    g_ActionsKeywordsFood             = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Food",
+        "food,hungry");
+    g_ActionsKeywordsHealthstone      = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Healthstone",
+        "healthstone,hs,lock candy");
+    g_ActionsKeywordsSoulstone        = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Soulstone",
+        "soulstone,ss");
+    g_ActionsKeywordsBuff             = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Buff",
+        "buff,int,fort,motw,mark,kings,might,wisdom");
     OllamaActions_InvalidateCache();
 
     g_DefaultPersonalityPrompt        = sConfigMgr->GetOption<std::string>("OllamaChat.DefaultPersonalityPrompt", "");

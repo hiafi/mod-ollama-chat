@@ -1,13 +1,14 @@
 #include "mod-ollama-chat_actions.h"
+#include "mod-ollama-chat-utilities.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_governor.h"
-#include "mod-ollama-chat-utilities.h"
 #include "mod-ollama-chat_world.h"
 
 #include "Bag.h"
 #include "Group.h"
 #include "Item.h"
 #include "Log.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -76,6 +77,23 @@ namespace
         return Verb::None;
     }
 
+    uint32 VerbBit(Verb verb)
+    {
+        return verb == Verb::None ? 0 : 1u << static_cast<uint32>(verb);
+    }
+
+    std::string const& KeywordList(Verb verb)
+    {
+        switch (verb)
+        {
+            case Verb::Water:       return g_ActionsKeywordsWater;
+            case Verb::Food:        return g_ActionsKeywordsFood;
+            case Verb::Healthstone: return g_ActionsKeywordsHealthstone;
+            case Verb::Soulstone:   return g_ActionsKeywordsSoulstone;
+            default:                return g_ActionsKeywordsBuff;
+        }
+    }
+
     Kind KindOf(Verb verb)
     {
         switch (verb)
@@ -134,10 +152,12 @@ namespace
         std::array<std::vector<uint32>, 4> create;
         std::array<std::unordered_set<uint32>, 4> items;
 
-        // The use spells of the soulstone items, and their names: any aura of that name means "already soulstoned",
-        // whichever rank of stone cast it.
-        std::vector<uint32> soulstoneUseSpells;
+        // The names of the soulstone items' use spells: any aura of that name means "already soulstoned", whichever
+        // rank of stone cast it.
         std::unordered_set<std::string> soulstoneAuraNames;
+
+        // Per verb: the lowercase words that make a chat line a request for it (OllamaChat.Actions.Keywords.*).
+        std::array<std::vector<std::string>, 5> keywords;
 
         // One entry per OllamaChat.Actions.BuffSpells name, in config order: its ranks, best first.
         std::vector<std::vector<uint32>> buffs;
@@ -258,8 +278,19 @@ namespace
             if (!info || !info->SpellName[0])
                 continue;
 
-            g_table.soulstoneUseSpells.push_back(useSpell);
             g_table.soulstoneAuraNames.insert(info->SpellName[0]);
+        }
+
+        for (Verb verb : AllVerbs)
+        {
+            for (std::string word : SplitString(KeywordList(verb), ','))
+            {
+                word = TrimSpaces(word);
+                std::transform(word.begin(), word.end(), word.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (!word.empty())
+                    g_table.keywords[VerbIndex(verb)].push_back(std::move(word));
+            }
         }
 
         g_table.built = true;
@@ -311,14 +342,37 @@ namespace
         return true;
     }
 
-    bool InSpellRange(Player* bot, Player* target, SpellInfo const* info)
+    float SpellRange(Player* bot, SpellInfo const* info)
     {
-        return bot->IsWithinDistInMap(target, info->GetMaxRange(true, bot)) && bot->IsWithinLOSInMap(target);
+        return info->GetMaxRange(true, bot);
     }
 
     float TradeRange()
     {
         return std::min(g_ActionsTradeRange, TRADE_DISTANCE);
+    }
+
+    float WalkRange()
+    {
+        return std::max(0.0f, g_ActionsWalkRange);
+    }
+
+    std::chrono::seconds TradeTimeout()
+    {
+        // 0 would fail every trade on the next tick.
+        return std::chrono::seconds(std::max<uint32>(5, g_ActionsTradeTimeoutSeconds));
+    }
+
+    // Close enough to act right now: within `range` and in sight.
+    bool InRangeNow(Player* bot, Player* asker, float range)
+    {
+        return bot->IsWithinDistInMap(asker, range) && bot->IsWithinLOSInMap(asker);
+    }
+
+    // Close enough to act, or to walk over first (OllamaChat.Actions.WalkRange).
+    bool InReach(Player* bot, Player* asker, float range)
+    {
+        return InRangeNow(bot, asker, range) || bot->IsWithinDistInMap(asker, std::max(range, WalkRange()));
     }
 
     template <typename Pred>
@@ -345,9 +399,12 @@ namespace
         auto const& items = g_table.items[VerbIndex(verb)];
         char const* keyword = ItemKeyword(verb);
 
+        TradeData const* trade = bot->GetTradeData();
+
         return FindBagItem(bot, [&](Item* item)
         {
-            if (item->IsInTrade())
+            // Already in the trade window (a stack the action put in a moment ago).
+            if (trade && trade->HasItem(item->GetGUID()))
                 return false;
 
             ItemTemplate const* proto = item->GetTemplate();
@@ -445,7 +502,7 @@ namespace
                 continue;
 
             SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId);
-            if (!CanCastNow(bot, info) || !InSpellRange(bot, asker, info))
+            if (!CanCastNow(bot, info) || !InReach(bot, asker, SpellRange(bot, info)))
                 continue;
 
             if (OnlyHelpsManaUsers(info) && PlayerbotAI::BotPowerType(asker) != POWER_MANA)
@@ -468,6 +525,20 @@ namespace
         ObjectGuid itemGuid;
     };
 
+    // The item a create spell makes (Create Soulstone: the stone of that rank).
+    ItemTemplate const* CreatedItem(uint32 spellId)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId);
+        if (!info)
+            return nullptr;
+
+        for (SpellEffectInfo const& effect : info->Effects)
+            if (effect.Effect == SPELL_EFFECT_CREATE_ITEM && effect.ItemType)
+                return sObjectMgr->GetItemTemplate(effect.ItemType);
+
+        return nullptr;
+    }
+
     // Who may command whom: a real player and a bot of the same group, both alive and in the world, the bot out of
     // combat. nullptr when they may.
     char const* CheckPair(Player* bot, Player* asker)
@@ -481,7 +552,8 @@ namespace
         if (!OllamaIsRealPlayer(asker))
             return "the asker is a bot";
 
-        if (!PlayerbotsMgr::instance().GetPlayerbotAI(bot))
+        // A human running a selfbot has an AI too; only a real bot takes orders.
+        if (!OllamaIsBotPlayer(bot) || !PlayerbotsMgr::instance().GetPlayerbotAI(bot))
             return "not a bot";
 
         if (!bot->GetGroup() || bot->GetGroup() != asker->GetGroup())
@@ -510,7 +582,7 @@ namespace
         {
             case Kind::TradeItem:
             {
-                if (!bot->IsWithinDistInMap(asker, TradeRange()))
+                if (!InReach(bot, asker, TradeRange()))
                     return "too far away to trade";
 
                 if (Item* item = FindVerbItem(bot, verb))
@@ -533,29 +605,32 @@ namespace
                 if (HasSoulstone(asker))
                     return "the asker already has one";
 
-                if (g_table.soulstoneUseSpells.empty())
-                    return "no soulstone spell in the data";
-
-                // The stones' use spells share one cooldown category and one range.
-                SpellInfo const* use = sSpellMgr->GetSpellInfo(g_table.soulstoneUseSpells.front());
-                if (bot->GetSpellHistory()->HasCooldown(use->Id))
-                    return "the stone is on cooldown";
-
-                if (!InSpellRange(bot, asker, use))
-                    return "out of range";
-
-                if (Item* item = FindVerbItem(bot, verb))
+                Item* held = FindVerbItem(bot, verb);
+                if (!held)
                 {
-                    plan.itemGuid = item->GetGUID();
-                    return nullptr;
+                    plan.spellId = BestKnownSpell(bot, g_table.create[VerbIndex(verb)]);
+                    if (!plan.spellId)
+                        return "knows no spell for it and holds none";
+
+                    if (!CanCastNow(bot, sSpellMgr->GetSpellInfo(plan.spellId)))
+                        return "cannot cast it now";
                 }
 
-                plan.spellId = BestKnownSpell(bot, g_table.create[VerbIndex(verb)]);
-                if (!plan.spellId)
-                    return "knows no spell for it and holds none";
+                // The cooldown of the very stone that will be used: an item cooldown is kept under the item's id,
+                // so the use spell alone would miss it.
+                ItemTemplate const* stone = held ? held->GetTemplate() : CreatedItem(plan.spellId);
+                SpellInfo const* use = stone ? sSpellMgr->GetSpellInfo(ItemUseSpell(stone)) : nullptr;
+                if (!use)
+                    return "no soulstone spell in the data";
 
-                if (!CanCastNow(bot, sSpellMgr->GetSpellInfo(plan.spellId)))
-                    return "cannot cast it now";
+                if (bot->GetSpellHistory()->HasCooldown(use, stone->ItemId))
+                    return "the stone is on cooldown";
+
+                if (!InReach(bot, asker, SpellRange(bot, use)))
+                    return "out of range";
+
+                if (held)
+                    plan.itemGuid = held->GetGUID();
 
                 return nullptr;
             }
@@ -571,9 +646,10 @@ namespace
     enum class Step : uint8_t
     {
         Start,          // re-check, start the cooldown, pick the first step
+        Approach,       // walk to the asker, then go on to `afterApproach`
         Cast,           // cast the create spell or the buff
         CastWait,       // wait for that cast to land
-        OpenTrade,      // ask the asker to trade
+        OpenTrade,      // ask the asker to trade (or take the trade they opened)
         AwaitBegin,     // wait for them to accept the request (their window opens)
         PutItem,        // put the item in and accept on the bot's side
         AwaitComplete,  // wait for the player to accept
@@ -599,11 +675,18 @@ namespace
         uint32     spellId = 0;
         ObjectGuid itemGuid;
         uint8      attempts = 0;
+        bool       ownsTrade = false;  // the action opened the trade window (so a failure may close it)
+
+        Step  afterApproach = Step::Start;
+        float approachRange = 0.0f;
+        bool  followIssued = false;
     };
 
     constexpr std::size_t kMaxQueuedPerBot = 3;
     constexpr uint8       kMaxCastAttempts = 2;
-    constexpr uint32      kHoldMs = 600;        // extra AI pause around a cast
+    constexpr uint32      kHoldMs = 2000;           // AI pause, renewed on every tick while an action runs
+    constexpr std::chrono::milliseconds kRetryMs(250);
+    constexpr std::chrono::seconds      kWalkTimeout(20);
 
     std::unordered_map<uint64, std::deque<PendingAction>> g_queues;   // bot guid -> its actions, front = running
     std::unordered_set<uint64> g_tradeOpened;                          // askers who accepted a bot's trade request
@@ -625,18 +708,85 @@ namespace
         return false;
     }
 
-    void Go(PendingAction& a, Step step, Clock::time_point now, std::chrono::milliseconds limit)
+    // How long a step may take before the action fails.
+    std::chrono::milliseconds StepLimit(Step step)
+    {
+        switch (step)
+        {
+            case Step::Approach:
+                return kWalkTimeout;
+            case Step::OpenTrade:
+                // The asker or the bot may still be in another trade (a second bot's action for the same player).
+                return TradeTimeout() + std::chrono::seconds(10);
+            case Step::AwaitBegin:
+            case Step::AwaitComplete:
+                return TradeTimeout();
+            default:
+                return std::chrono::seconds(10);
+        }
+    }
+
+    void Go(PendingAction& a, Step step, Clock::time_point now)
     {
         a.step = step;
-        a.stepDeadline = now + limit;
+        a.stepDeadline = now + StepLimit(step);
         a.waitUntil = now;
     }
 
-    void Hold(PlayerbotAI* ai, uint32 ms)
+    // Stops the bot where it stands, including playerbots' follow movement, which keeps running while the AI is
+    // paused. The AI gives the follow back once the action ends and the pause runs out.
+    void StopInPlace(Player* bot)
     {
-        // The bot's own strategies do nothing until this runs out (combat cuts it short unless the bot is casting),
-        // so they do not walk it off mid-cast or cast something else over it.
-        ai->SetNextCheckDelay(ms);
+        bot->GetMotionMaster()->Clear();
+        bot->GetMotionMaster()->MoveIdle();
+        bot->StopMoving();
+    }
+
+    // Gets the bot ready to cast `info`: off its mount, out of a form the spell cannot be cast in, standing and
+    // still. True when it can cast now; false when something changed, so the cast waits a moment.
+    bool ReadyToCast(Player* bot, SpellInfo const* info)
+    {
+        bool ready = true;
+        if (bot->IsMounted())
+        {
+            bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+            ready = false;
+        }
+
+        if (info->CheckShapeshift(bot->GetShapeshiftForm()) != SPELL_CAST_OK)
+        {
+            bot->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+            ready = false;
+        }
+
+        if (!bot->IsStandState())
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+        if (bot->isMoving())
+        {
+            StopInPlace(bot);
+            ready = false;
+        }
+
+        return ready;
+    }
+
+    // Casts that fail for a reason that passes on its own (the global cooldown, still moving or dismounting, ...)
+    // wait and try again rather than use up an attempt; the step's time limit still applies.
+    bool IsPassingFailure(SpellCastResult result)
+    {
+        switch (result)
+        {
+            case SPELL_FAILED_NOT_READY:
+            case SPELL_FAILED_MOVING:
+            case SPELL_FAILED_SPELL_IN_PROGRESS:
+            case SPELL_FAILED_NOT_MOUNTED:
+            case SPELL_FAILED_NOT_SHAPESHIFT:
+            case SPELL_FAILED_NOT_STANDING:
+                return true;
+            default:
+                return false;
+        }
     }
 
     void CancelTradeWith(Player* bot, ObjectGuid asker)
@@ -650,7 +800,20 @@ namespace
 
     bool Finish(PendingAction& a, Player* bot, bool ok, std::string const& why)
     {
-        g_tradeOpened.erase(a.asker.GetRawValue());
+        // Only the action waiting for the window owns the asker's "window open" flag; another bot's action for the
+        // same player may be the one waiting.
+        if (a.step == Step::AwaitBegin || a.step == Step::PutItem)
+            g_tradeOpened.erase(a.asker.GetRawValue());
+
+        if (bot)
+        {
+            // Give the bot back to its AI on every exit.
+            if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot))
+                ai->SetNextCheckDelay(0);
+
+            if (a.step == Step::Approach)
+                StopInPlace(bot);
+        }
 
         if (ok)
         {
@@ -660,29 +823,51 @@ namespace
             return true;
         }
 
-        CancelTradeWith(bot, a.asker);
-        ++g_stats.failed;
+        // Only a trade the action opened is closed; one the player opened stays theirs.
+        if (a.ownsTrade)
+            CancelTradeWith(bot, a.asker);
+
+        // An action that never got past its start check did not start: it counts as rejected.
+        if (a.step == Step::Start)
+            ++g_stats.rejected;
+        else
+            ++g_stats.failed;
+
         g_stats.lastFailure = fmt::format("{} {}: {}", bot ? bot->GetName() : a.bot.ToString(), VerbName(a.verb), why);
         LOG_DEBUG("module.ollamachat", "[Ollama Chat] Action {} ({}) failed: {}", a.id, VerbName(a.verb), why);
         return true;
     }
 
+    // Sends the bot over to the asker when it is out of `range`; false when it already is in range. `failure` is set
+    // when the asker is too far away to walk to.
+    bool NeedsApproach(PendingAction& a, Player* bot, Player* asker, float range, Clock::time_point now,
+                       char const*& failure)
+    {
+        failure = nullptr;
+        if (InRangeNow(bot, asker, range))
+            return false;
+
+        if (!bot->IsWithinDistInMap(asker, std::max(range, WalkRange())))
+        {
+            failure = "too far away";
+            return true;
+        }
+
+        a.afterApproach = a.step;
+        a.approachRange = range;
+        a.followIssued = false;
+        Go(a, Step::Approach, now);
+        return true;
+    }
+
     // Starts a cast for a cast step; false to wait for the next tick, true when the cast went out or failed for good
     // (`failure` then says why).
-    bool TryCast(PendingAction& a, Player* bot, Player* asker, PlayerbotAI* ai, Clock::time_point now,
-                 char const*& failure)
+    bool TryCast(PendingAction& a, Player* bot, Player* asker, Clock::time_point now, char const*& failure)
     {
         failure = nullptr;
 
         if (bot->IsNonMeleeSpellCast(false))
             return false;
-
-        if (bot->isMoving())
-        {
-            bot->StopMoving();
-            Hold(ai, kHoldMs * 2);
-            return false;
-        }
 
         SpellInfo const* info = sSpellMgr->GetSpellInfo(a.spellId);
         if (!info)
@@ -691,19 +876,23 @@ namespace
             return true;
         }
 
-        Unit* target = KindOf(a.verb) == Kind::CastOnAsker ? static_cast<Unit*>(asker) : static_cast<Unit*>(bot);
-        if (target == asker && !InSpellRange(bot, asker, info))
+        bool const onAsker = KindOf(a.verb) == Kind::CastOnAsker;
+        if (onAsker && NeedsApproach(a, bot, asker, SpellRange(bot, info), now, failure))
+            return failure != nullptr;
+
+        if (!ReadyToCast(bot, info) || bot->GetSpellHistory()->HasGlobalCooldown(info))
         {
-            failure = "out of range";
-            return true;
+            a.waitUntil = now + kRetryMs;
+            return false;
         }
 
-        if (!bot->IsStandState())
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-
-        if (bot->CastSpell(target, a.spellId, TRIGGERED_NONE) != SPELL_CAST_OK)
+        Unit* target = onAsker ? static_cast<Unit*>(asker) : static_cast<Unit*>(bot);
+        SpellCastResult const result = bot->CastSpell(target, a.spellId, TRIGGERED_NONE);
+        if (result != SPELL_CAST_OK)
         {
-            if (++a.attempts >= kMaxCastAttempts)
+            if (IsPassingFailure(result))
+                a.waitUntil = now + kRetryMs;
+            else if (++a.attempts >= kMaxCastAttempts)
                 failure = "the cast failed";
             else
                 a.waitUntil = now + std::chrono::seconds(1);
@@ -712,8 +901,8 @@ namespace
         }
 
         uint32 const castMs = info->CalcCastTime(bot);
-        Hold(ai, castMs + kHoldMs);
-        Go(a, Step::CastWait, now, std::chrono::milliseconds(castMs + 5000));
+        Go(a, Step::CastWait, now);
+        a.stepDeadline = now + std::chrono::milliseconds(castMs + 5000);
         a.waitUntil = now + std::chrono::milliseconds(castMs + 400);
         return true;
     }
@@ -731,10 +920,14 @@ namespace
         if (now > a.deadline)
             return fail("took too long");
 
+        // The bot's own strategies stay out of the way for the whole action (cast, walk and trade): they would follow
+        // the master off mid-cast, or cast something else over it. Renewed every tick, released in Finish.
+        if (a.step != Step::Start)
+            if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot))
+                ai->SetNextCheckDelay(kHoldMs);
+
         if (now < a.waitUntil)
             return false;
-
-        PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
 
         switch (a.step)
         {
@@ -749,11 +942,43 @@ namespace
                 a.spellId = plan.spellId;
                 a.itemGuid = plan.itemGuid;
 
+                if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot))
+                    ai->SetNextCheckDelay(kHoldMs);
+
+                StopInPlace(bot);
+
                 Step next = Step::Cast;
                 if (!a.itemGuid.IsEmpty())
                     next = KindOf(a.verb) == Kind::TradeItem ? Step::OpenTrade : Step::UseItem;
 
-                Go(a, next, now, Seconds(10));
+                Go(a, next, now);
+                return false;
+            }
+
+            case Step::Approach:
+            {
+                if (InRangeNow(bot, asker, a.approachRange))
+                {
+                    StopInPlace(bot);
+                    Go(a, a.afterApproach, now);
+                    return false;
+                }
+
+                if (now > a.stepDeadline)
+                    return fail("could not reach them");
+
+                if (!bot->IsWithinDistInMap(asker, std::max(a.approachRange, WalkRange()) + 10.0f))
+                    return fail("they went too far away");
+
+                // A follow, not a point: the asker may still be moving. Stopped as soon as the bot is in range.
+                if (!a.followIssued || !bot->isMoving())
+                {
+                    bot->GetMotionMaster()->Clear();
+                    bot->GetMotionMaster()->MoveFollow(asker, 1.5f, 0.0f, MOTION_SLOT_ACTIVE, false, false);
+                    a.followIssued = true;
+                    a.waitUntil = now + std::chrono::seconds(1);
+                }
+
                 return false;
             }
 
@@ -763,7 +988,7 @@ namespace
                     return fail("could not start the cast");
 
                 char const* failure = nullptr;
-                if (TryCast(a, bot, asker, ai, now, failure) && failure)
+                if (TryCast(a, bot, asker, now, failure) && failure)
                     return fail(failure);
 
                 return false;
@@ -781,7 +1006,7 @@ namespace
                 if (Item* item = FindVerbItem(bot, a.verb))
                 {
                     a.itemGuid = item->GetGUID();
-                    Go(a, KindOf(a.verb) == Kind::TradeItem ? Step::OpenTrade : Step::UseItem, now, Seconds(10));
+                    Go(a, KindOf(a.verb) == Kind::TradeItem ? Step::OpenTrade : Step::UseItem, now);
                     return false;
                 }
 
@@ -789,7 +1014,7 @@ namespace
                 if (++a.attempts >= kMaxCastAttempts)
                     return fail("the item was not made");
 
-                Go(a, Step::Cast, now, Seconds(10));
+                Go(a, Step::Cast, now);
                 return false;
             }
 
@@ -798,8 +1023,20 @@ namespace
                 if (now > a.stepDeadline)
                     return fail("could not open a trade");
 
-                if (!bot->IsWithinDistInMap(asker, TradeRange()))
-                    return fail("too far away to trade");
+                char const* failure = nullptr;
+                if (NeedsApproach(a, bot, asker, TradeRange(), now, failure))
+                    return failure ? fail(failure) : false;
+
+                // The player opened a trade with the bot first (while it conjured, say): use it. The bot's side
+                // accepts the request the way playerbots does, which opens the window on both clients.
+                if (bot->GetTrader() == asker)
+                {
+                    a.ownsTrade = false;
+                    WorldPacket begin(CMSG_BEGIN_TRADE, 0);
+                    bot->GetSession()->HandleBeginTradeOpcode(begin);
+                    Go(a, Step::PutItem, now);
+                    return false;
+                }
 
                 if (bot->GetTradeData() || asker->GetTradeData())
                     return false;   // one of them is still trading with someone; wait
@@ -811,8 +1048,9 @@ namespace
                 if (bot->GetTrader() != asker)
                     return fail("the trade would not open");
 
+                a.ownsTrade = true;
                 g_tradeOpened.erase(a.asker.GetRawValue());
-                Go(a, Step::AwaitBegin, now, Seconds(g_ActionsTradeTimeoutSeconds));
+                Go(a, Step::AwaitBegin, now);
                 return false;
             }
 
@@ -823,7 +1061,7 @@ namespace
 
                 if (g_tradeOpened.erase(a.asker.GetRawValue()))
                 {
-                    Go(a, Step::PutItem, now, Seconds(10));
+                    Go(a, Step::PutItem, now);
                     return false;
                 }
 
@@ -836,7 +1074,7 @@ namespace
                     return fail("the trade was cancelled");
 
                 Item* item = bot->GetItemByGuid(a.itemGuid);
-                if (!item || item->IsInTrade())
+                if (!item)
                     item = FindVerbItem(bot, a.verb);
 
                 if (!item)
@@ -861,19 +1099,34 @@ namespace
                 if (bot->GetTradeData() && !bot->GetTradeData()->IsAccepted())
                     return fail("could not accept the trade");
 
-                Go(a, Step::AwaitComplete, now, Seconds(g_ActionsTradeTimeoutSeconds));
+                Go(a, Step::AwaitComplete, now);
                 return false;
             }
 
             case Step::AwaitComplete:
             {
-                if (!bot->GetTradeData())
+                TradeData* trade = bot->GetTradeData();
+                if (!trade)
                     return bot->GetItemByGuid(a.itemGuid) ? fail("the trade was cancelled") : Finish(a, bot, true, "");
 
                 if (bot->GetTrader() != asker)
                     return fail("the trade was cancelled");
 
-                return now > a.stepDeadline ? fail("the trade was not accepted in time") : false;
+                if (now > a.stepDeadline)
+                    return fail("the trade was not accepted in time");
+
+                // The player changed the window (or accepted before the item went in), which clears the bot's accept.
+                // Playerbots would accept again, but its AI is paused for the action, so the action does it.
+                if (!trade->IsAccepted() && trade->GetItem(TradeSlots(0)) &&
+                    trade->GetItem(TradeSlots(0))->GetGUID() == a.itemGuid)
+                {
+                    WorldPacket accept(CMSG_ACCEPT_TRADE, 4);
+                    accept << uint32(0);
+                    bot->GetSession()->HandleAcceptTradeOpcode(accept);
+                    a.waitUntil = now + std::chrono::seconds(1);
+                }
+
+                return false;
             }
 
             case Step::UseItem:
@@ -883,13 +1136,6 @@ namespace
 
                 if (bot->IsNonMeleeSpellCast(false))
                     return false;
-
-                if (bot->isMoving())
-                {
-                    bot->StopMoving();
-                    Hold(ai, kHoldMs * 2);
-                    return false;
-                }
 
                 Item* item = bot->GetItemByGuid(a.itemGuid);
                 if (!item)
@@ -902,19 +1148,23 @@ namespace
                 if (!use)
                     return fail("the stone has no use spell");
 
-                if (!InSpellRange(bot, asker, use))
-                    return fail("out of range");
+                char const* failure = nullptr;
+                if (NeedsApproach(a, bot, asker, SpellRange(bot, use), now, failure))
+                    return failure ? fail(failure) : false;
 
-                if (!bot->IsStandState())
-                    bot->SetStandState(UNIT_STAND_STATE_STAND);
+                if (!ReadyToCast(bot, use) || bot->GetSpellHistory()->HasGlobalCooldown(use))
+                {
+                    a.waitUntil = now + kRetryMs;
+                    return false;
+                }
 
                 SpellCastTargets targets;
                 targets.SetUnitTarget(asker);
                 bot->CastItemUseSpell(item, targets, 0, 0);
 
                 uint32 const castMs = use->CalcCastTime(bot);
-                Hold(ai, castMs + kHoldMs);
-                Go(a, Step::UseWait, now, std::chrono::milliseconds(castMs + 5000));
+                Go(a, Step::UseWait, now);
+                a.stepDeadline = now + std::chrono::milliseconds(castMs + 5000);
                 a.waitUntil = now + std::chrono::milliseconds(castMs + 400);
                 return false;
             }
@@ -1044,49 +1294,89 @@ bool OllamaActions_IsKnownVerb(std::string const& verb)
     return ParseVerb(verb) != Verb::None;
 }
 
-std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source)
+namespace
 {
-    if (!g_ActionsEnable || g_ActionsPromptTemplate.empty())
-        return "";
+    // The verbs this bot can offer the asker right now, as a VerbBit mask; `list`, when given, gets the menu text.
+    uint32 BuildMenu(Player* bot, Player* asker, std::string* list)
+    {
+        if (CheckPair(bot, asker) || IsBotBusy(bot->GetGUID()))
+            return 0;
 
+        EnsureTable();
+
+        uint32 mask = 0;
+        for (Verb verb : AllVerbs)
+        {
+            Plan plan;
+            if (CheckVerb(bot, asker, verb, plan))
+                continue;
+
+            std::string text = VerbText(verb);
+            if (verb == Verb::Buff)
+            {
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(plan.spellId);
+                text = SafeFormat(text, fmt::arg("spell_name", info && info->SpellName[0] ? info->SpellName[0] : ""));
+            }
+
+            // An empty description takes the verb off the menu.
+            if (text.empty())
+                continue;
+
+            mask |= VerbBit(verb);
+            if (!list)
+                continue;
+
+            if (!list->empty())
+                *list += "; ";
+
+            *list += fmt::format("[do:{}] {}", VerbName(verb), text);
+        }
+
+        return mask;
+    }
+
+    // `word` stands alone in `text` (both lowercase), optionally with a plural s: "hs" is in "need hs" but not in
+    // "this".
+    bool HasWord(std::string const& text, std::string const& word)
+    {
+        auto isWordChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
+        for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1))
+        {
+            if (at > 0 && isWordChar(text[at - 1]))
+                continue;
+
+            std::size_t end = at + word.size();
+            if (end < text.size() && text[end] == 's')
+                ++end;
+
+            if (end >= text.size() || !isWordChar(text[end]))
+                return true;
+        }
+
+        return false;
+    }
+}
+
+std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source,
+                                             uint32_t* offeredVerbs)
+{
+    if (offeredVerbs)
+        *offeredVerbs = 0;
+
+    // Checked first, before any config or queue: a bot's own say reaches the prompt builder from a map thread (see
+    // CLAUDE.md), and that is neither a party/raid/whisper line nor a real speaker.
     if (source != SRC_PARTY_LOCAL && source != SRC_RAID_LOCAL && source != SRC_WHISPER_LOCAL)
         return "";
 
-    // Checked first: a bot's own say reaches the prompt builder from a map thread (see CLAUDE.md), and its speaker is
-    // that bot, so it must leave before touching the queues.
-    if (!OllamaIsRealPlayer(asker) || CheckPair(bot, asker))
+    if (!OllamaIsRealPlayer(asker))
         return "";
 
-    if (IsBotBusy(bot->GetGUID()))
+    if (!g_ActionsEnable || g_ActionsPromptTemplate.empty())
         return "";
-
-    EnsureTable();
 
     std::string list;
-    for (Verb verb : AllVerbs)
-    {
-        Plan plan;
-        if (CheckVerb(bot, asker, verb, plan))
-            continue;
-
-        std::string text = VerbText(verb);
-        if (verb == Verb::Buff)
-        {
-            SpellInfo const* info = sSpellMgr->GetSpellInfo(plan.spellId);
-            text = SafeFormat(text, fmt::arg("spell_name", info && info->SpellName[0] ? info->SpellName[0] : ""));
-        }
-
-        // An empty description takes the verb off the menu.
-        if (text.empty())
-            continue;
-
-        if (!list.empty())
-            list += "; ";
-
-        list += fmt::format("[do:{}] {}", VerbName(verb), text);
-    }
-
-    if (list.empty())
+    uint32 const mask = BuildMenu(bot, asker, &list);
+    if (!mask)
         return "";
 
     std::string section = SafeFormat(g_ActionsPromptTemplate, fmt::arg("bot_actions", list),
@@ -1096,11 +1386,45 @@ std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatCha
     if (!section.empty() && !IsSpace(section.front()))
         section.insert(section.begin(), ' ');
 
+    if (offeredVerbs)
+        *offeredVerbs = mask;
+
     return section;
 }
 
+uint32_t OllamaActions_MessageVerbs(std::string const& message)
+{
+    if (!g_ActionsEnable)
+        return 0;
+
+    EnsureTable();
+
+    std::string text = message;
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    uint32 mask = 0;
+    for (Verb verb : AllVerbs)
+        for (std::string const& word : g_table.keywords[VerbIndex(verb)])
+            if (HasWord(text, word))
+            {
+                mask |= VerbBit(verb);
+                break;
+            }
+
+    return mask;
+}
+
+bool OllamaActions_CanOffer(Player* bot, Player* asker, uint32_t verbs)
+{
+    if (!verbs || !g_ActionsEnable || !OllamaIsRealPlayer(asker))
+        return false;
+
+    return (BuildMenu(bot, asker, nullptr) & verbs) != 0;
+}
+
 bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verbName, std::string const& arg,
-                           bool fromCommand, std::string& reason)
+                           uint32_t offeredVerbs, bool fromCommand, std::string& reason)
 {
     ++g_stats.requested;
 
@@ -1113,18 +1437,32 @@ bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verbNa
         return false;
     };
 
-    if (!fromCommand && !g_ActionsEnable)
-        return reject("actions are off");
-
     Verb const verb = ParseVerb(verbName);
     if (verb == Verb::None)
         return reject("unknown verb");
+
+    // A tag counts only for a verb the prompt offered, and only while the menu would still list it. The .ollama
+    // action test path skips these rules (it also runs with Actions.Enable off).
+    if (!fromCommand)
+    {
+        if (!g_ActionsEnable)
+            return reject("actions are off");
+
+        if (!(offeredVerbs & VerbBit(verb)))
+            return reject("not on the menu the bot was given");
+
+        if (VerbText(verb).empty())
+            return reject("taken off the menu");
+    }
 
     if (char const* why = CheckPair(bot, asker))
         return reject(why);
 
     auto const queued = g_queues.find(bot->GetGUID().GetRawValue());
     std::size_t const waiting = queued != g_queues.end() ? queued->second.size() : 0;
+    if (!fromCommand && IsBotBusy(bot->GetGUID()))
+        return reject("the bot is busy with another action");
+
     if (!waiting)
     {
         // Seconds passed since the prompt was built; the bot may be busy with a cast of its own now. Its own queued
@@ -1157,7 +1495,7 @@ bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verbNa
     action.bot = bot->GetGUID();
     action.asker = asker->GetGUID();
     action.arg = arg;
-    action.deadline = Clock::now() + Seconds(60 + 2 * g_ActionsTradeTimeoutSeconds);
+    action.deadline = Clock::now() + std::chrono::seconds(60) + 2 * TradeTimeout() + 2 * kWalkTimeout;
     action.stepDeadline = action.deadline;
     g_queues[bot->GetGUID().GetRawValue()].push_back(std::move(action));
 
