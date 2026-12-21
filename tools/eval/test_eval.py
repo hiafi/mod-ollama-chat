@@ -937,6 +937,39 @@ class RunRobustnessTests(unittest.TestCase):
         self.assertIsNone(rows["baseline"]["action"])
         self.assertIn("| action tag as expected | 0/1 | 1/1 |", report.read_text(encoding="utf-8"))
 
+    def run_action_case(self, reply, expect='"water"'):
+        import json
+        (self.tmp / "cand.toml").write_text('"OllamaChat.Actions.Enable" = "1"\n', encoding="utf-8")
+        for name in self.cases.glob("*.toml"):
+            name.unlink()
+        (self.cases / "act.toml").write_text(
+            (HERE / "cases-example" / "reply-greeting.toml").read_text(encoding="utf-8").replace(
+                'path = "reply"', f'path = "reply"\nchannel = "party"\nactions = ["water"]\nexpect_action = {expect}', 1),
+            encoding="utf-8")
+
+        def fake(settings, prompt):
+            return api.ApiResult(ok=True, text=reply if "[do:water]" in prompt else "hi", status=200)
+        rc, out = self.run_main(fake)
+        self.assertEqual(rc, 0)
+        raw, report = self.reports(out)
+        rows = {r["variant"]: r for r in map(json.loads, raw.read_text(encoding="utf-8").splitlines())}
+        return rows["candidate"], report.read_text(encoding="utf-8")
+
+    def test_tag_not_on_the_menu_does_not_act(self):
+        row, text = self.run_action_case("sure [do:healthstone]", expect='["", "water"]')
+        self.assertIsNone(row["action"])
+        self.assertEqual(row["action_unknown"], "healthstone, not on the menu")
+        self.assertEqual(row["processed"], "sure")
+
+    def test_tag_inside_think_does_not_act(self):
+        row, _ = self.run_action_case("<think>maybe [do:water]</think>ok one sec")
+        self.assertIsNone(row["action"])
+        self.assertEqual(row["processed"], "ok one sec")
+
+    def test_expect_action_accepts_a_list(self):
+        _, text = self.run_action_case("np [do:water]", expect='["", "water"]')
+        self.assertIn("| action tag as expected | 1/1 | 1/1 |", text)
+
     def test_report_and_partial_raw_survive_an_abort(self):
         def fake(settings, prompt):
             self.calls += 1

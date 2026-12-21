@@ -193,12 +193,16 @@ def execute(job: Job) -> Job:
                     return job
                 raw = probe
             # RunChatTask: the action tag comes out before the clean-up, only when the prompt offered the menu
+            # (think tags first, so a tag written while reasoning never acts), and a verb counts only if it was offered
             if job.rendered.actions_offered:
+                raw = postprocess.strip_think_tags(raw.encode("utf-8")).decode("utf-8", "replace")
                 tag = postprocess.extract_action_tag(raw)
                 if tag is not None:
                     raw, verb, _ = tag
-                    if verb in postprocess.ACTION_VERBS:
+                    if verb in (job.case.get("actions") or []):
                         job.action = verb
+                    elif verb in postprocess.ACTION_VERBS:
+                        job.action_unknown = f"{verb}, not on the menu"
                     else:
                         job.action_unknown = verb or "(empty)"
             job.processed, job.emote = postprocess.process_llm_response(
@@ -206,6 +210,7 @@ def execute(job: Job) -> Job:
                 strip_markdown_on=cfg.boolean("StripMarkdown", True),
                 strip_decorative_on=cfg.boolean("StripDecorativeUnicode", True),
                 max_reply_length=cfg.integer("MaxReplyLength", 240))
+            # a tag-only reply says the canned line, and nothing when the action is refused
             if not job.processed and job.action:
                 job.processed = cfg.text("Actions.SilentLine", "here you go")
     except Exception as exc:                                  # noqa: BLE001 - a lost run costs real money
@@ -241,7 +246,7 @@ def case_block(case: dict, cjobs: list[Job], args, level: str) -> list[str]:
     if any(x.chose_skip for x in cjobs):
         md.append(f"\nSkipped: {', '.join(rates)}")
     if "expect_action" in case:
-        md.append(f"\nActions: expected {case['expect_action'] or 'none'}; "
+        md.append(f"\nActions: expected {' or '.join(v or 'none' for v in expected_actions(case))}; "
                   + ", ".join(f"{name} {action_hits(x for x in cjobs if x.variant.name == name)}"
                               for name in ("baseline", "candidate")))
     rag_hits = {tuple((h['id'], h['score']) for h in x.rendered.rag) for x in cjobs if x.rendered.rag}
@@ -251,13 +256,19 @@ def case_block(case: dict, cjobs: list[Job], args, level: str) -> list[str]:
     return md
 
 
+def expected_actions(case: dict) -> list[str]:
+    """``expect_action``: one verb, "" for no tag, or a list of acceptable answers (e.g. ["", "healthstone"])."""
+    want = case.get("expect_action", "")
+    return list(want) if isinstance(want, list) else [want]
+
+
 def action_ok(j: Job) -> bool | None:
-    """Whether the job's tag matches the case's ``expect_action`` ("" = no tag); None when not judged."""
+    """Whether the job's tag is one the case's ``expect_action`` accepts; None when not judged."""
     if "expect_action" not in j.case or failure_of(j):
         return None
     if j.chose_skip:
-        return not j.case["expect_action"]
-    return (j.action or "") == j.case["expect_action"] and not j.action_unknown
+        return "" in expected_actions(j.case)
+    return (j.action or "") in expected_actions(j.case) and not j.action_unknown
 
 
 def action_hits(jobs) -> str:
@@ -337,7 +348,7 @@ def build_report(jobs: list[Job], cases: list[dict], variants: list[Variant], ar
             row = []
             for v in variants:
                 row.append(action_hits(j for j in jobs if j.variant is v and "expect_action" in j.case
-                                       and bool(j.case["expect_action"]) == want))
+                                       and ("" not in expected_actions(j.case)) == want))
             md.append(f"| {label} | {row[0]} | {row[1]} |")
     for v in ("baseline", "candidate"):
         top = ", ".join(f"{t} x{n}" for t, n in stats[v]["banned_top"]) or "none"

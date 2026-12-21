@@ -335,6 +335,11 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.Actions.Text.Soulstone": set(),
     "OllamaChat.Actions.SilentLine": set(),
     "OllamaChat.Actions.BuffSpells": set(),
+    "OllamaChat.Actions.Keywords.Water": set(),
+    "OllamaChat.Actions.Keywords.Food": set(),
+    "OllamaChat.Actions.Keywords.Healthstone": set(),
+    "OllamaChat.Actions.Keywords.Soulstone": set(),
+    "OllamaChat.Actions.Keywords.Buff": set(),
 }
 
 # A key not in the table falls back to "the stock value's own placeholder set".

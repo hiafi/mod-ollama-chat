@@ -52,8 +52,10 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
   (`water`, `food`, `healthstone`, `soulstone`, `buff`; class, spell, reagents, range and cooldowns are not
   re-checked here), `buff_spell` names the buff a `buff` entry casts, and `same_group = false` marks a speaker outside
   the bot's group (no menu, as in the module). The menu is only built for `party`, `raid` and `whisper`.
-  `expect_action` is the verb the reply should tag, or `""` for no tag; the report then shows each sample's tag and
-  the hit rates.
+  `expect_action` is the verb the reply should tag, `""` for no tag, or a list of acceptable answers
+  (`["", "healthstone"]`); the report then shows each sample's tag and the hit rates. As in the module, think tags
+  are stripped before the tag is read, and a tag for a verb that is not in `actions` does not act. Bot selection
+  (which bot of a party answers, `Actions.Keywords.*`) is not modeled: every case is one bot's prompt.
 * Every value a placeholder needs comes from the case; a missing one is an error naming the case and the
   placeholder. Only the fields the effective templates actually use are required.
 * `role` and `class`/`race` are the strings the module would print ("holy priest", "Night Elf" - race is Title Case, as the server sends it).
