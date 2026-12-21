@@ -171,6 +171,12 @@ extern std::string g_ActionsKeywordsFood;
 extern std::string g_ActionsKeywordsHealthstone;
 extern std::string g_ActionsKeywordsSoulstone;
 extern std::string g_ActionsKeywordsBuff;
+extern std::string g_ActionsKeywordsSummon;
+extern std::string g_ActionsTextSummon;          // {target_name}
+extern std::string g_ActionsSummonLine;          // {target_name}
+extern float       g_ActionsSummonDistance;
+extern float       g_ActionsSummonHelperRange;
+extern uint32_t    g_ActionsSummonCooldownSeconds;
 
 // --------------------------------------------
 // Personality and Prompt Data

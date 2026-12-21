@@ -5,6 +5,8 @@
 #include "mod-ollama-chat_world.h"
 
 #include "Bag.h"
+#include "GameObject.h"
+#include "GameTime.h"
 #include "Group.h"
 #include "Item.h"
 #include "Log.h"
@@ -21,6 +23,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TradeData.h"
+#include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -42,17 +45,18 @@ namespace
 {
     using Clock = std::chrono::steady_clock;
 
-    enum class Verb : uint8_t { Water, Food, Healthstone, Soulstone, Buff, None };
+    enum class Verb : uint8_t { Water, Food, Healthstone, Soulstone, Buff, Summon, None };
 
-    constexpr std::array<Verb, 5> AllVerbs = { Verb::Water, Verb::Food, Verb::Healthstone, Verb::Soulstone,
-                                               Verb::Buff };
+    constexpr std::array<Verb, 6> AllVerbs = { Verb::Water, Verb::Food, Verb::Healthstone, Verb::Soulstone,
+                                               Verb::Buff, Verb::Summon };
 
     // How a verb is carried out.
     enum class Kind : uint8_t
     {
         TradeItem,      // make the item if needed, then hand it over in a trade window
         UseItemOnAsker, // make the item if needed, then use it on the asker (soulstone)
-        CastOnAsker     // cast a spell on the asker (buff)
+        CastOnAsker,    // cast a spell on the asker (buff)
+        Ritual          // Ritual of Summoning with two helper bots, for a group member named in the tag (summon)
     };
 
     char const* VerbName(Verb verb)
@@ -64,6 +68,7 @@ namespace
             case Verb::Healthstone: return "healthstone";
             case Verb::Soulstone:   return "soulstone";
             case Verb::Buff:        return "buff";
+            case Verb::Summon:      return "summon";
             default:                return "";
         }
     }
@@ -90,6 +95,7 @@ namespace
             case Verb::Food:        return g_ActionsKeywordsFood;
             case Verb::Healthstone: return g_ActionsKeywordsHealthstone;
             case Verb::Soulstone:   return g_ActionsKeywordsSoulstone;
+            case Verb::Summon:      return g_ActionsKeywordsSummon;
             default:                return g_ActionsKeywordsBuff;
         }
     }
@@ -100,6 +106,7 @@ namespace
         {
             case Verb::Soulstone: return Kind::UseItemOnAsker;
             case Verb::Buff:      return Kind::CastOnAsker;
+            case Verb::Summon:    return Kind::Ritual;
             default:              return Kind::TradeItem;
         }
     }
@@ -138,6 +145,7 @@ namespace
             case Verb::Food:        return g_ActionsTextFood;
             case Verb::Healthstone: return g_ActionsTextHealthstone;
             case Verb::Soulstone:   return g_ActionsTextSoulstone;
+            case Verb::Summon:      return g_ActionsTextSummon;
             default:                return g_ActionsTextBuff;
         }
     }
@@ -157,7 +165,11 @@ namespace
         std::unordered_set<std::string> soulstoneAuraNames;
 
         // Per verb: the lowercase words that make a chat line a request for it (OllamaChat.Actions.Keywords.*).
-        std::array<std::vector<std::string>, 5> keywords;
+        std::array<std::vector<std::string>, 6> keywords;
+
+        // Ritual of Summoning: the channeled spells of that name that open a ritual portal, best first. (61993, the
+        // spell the finished ritual casts, shares the name but is neither.)
+        std::vector<uint32> ritual;
 
         // One entry per OllamaChat.Actions.BuffSpells name, in config order: its ranks, best first.
         std::vector<std::vector<uint32>> buffs;
@@ -253,7 +265,12 @@ namespace
             auto const buff = buffIndex.find(name);
             if (buff != buffIndex.end())
                 g_table.buffs[buff->second].push_back(id);
+
+            if (name == "Ritual of Summoning" && info->IsChanneled() && info->HasEffect(SPELL_EFFECT_TRANS_DOOR))
+                g_table.ritual.push_back(id);
         }
+
+        SortRanks(g_table.ritual);
 
         for (std::size_t v = 0; v < byName.size(); ++v)
         {
@@ -295,10 +312,11 @@ namespace
 
         g_table.built = true;
 
-        LOG_INFO("module.ollamachat", "[Ollama Chat] Actions: {} water, {} food, {} healthstone, {} soulstone spells, "
+        LOG_INFO("module.ollamachat",
+                 "[Ollama Chat] Actions: {} water, {} food, {} healthstone, {} soulstone, {} ritual spells, "
                  "{} of {} buff names found.",
                  g_table.create[0].size(), g_table.create[1].size(), g_table.create[2].size(),
-                 g_table.create[3].size(),
+                 g_table.create[3].size(), g_table.ritual.size(),
                  std::count_if(g_table.buffs.begin(), g_table.buffs.end(),
                                [](std::vector<uint32> const& ranks) { return !ranks.empty(); }),
                  g_table.buffs.size());
@@ -523,6 +541,8 @@ namespace
     {
         uint32     spellId = 0;
         ObjectGuid itemGuid;
+        ObjectGuid target;                  // summon: who is summoned
+        std::vector<ObjectGuid> helpers;    // summon: the two bots that click the portal
     };
 
     // The item a create spell makes (Create Soulstone: the stone of that rank).
@@ -539,8 +559,9 @@ namespace
         return nullptr;
     }
 
-    // Who may command whom: a real player and a bot of the same group, both alive and in the world, the bot out of
-    // combat. nullptr when they may.
+    // Who may command whom: a real player and a bot of the same group, both in the world, the bot alive and out of
+    // combat. nullptr when they may. Where the asker is matters per kind (CheckNearAsker): a summon is asked for from
+    // far away.
     char const* CheckPair(Player* bot, Player* asker)
     {
         if (!bot || !asker || bot == asker)
@@ -559,11 +580,8 @@ namespace
         if (!bot->GetGroup() || bot->GetGroup() != asker->GetGroup())
             return "not in the same group";
 
-        if (bot->GetMap() != asker->GetMap())
-            return "not on the same map";
-
-        if (!bot->IsAlive() || !asker->IsAlive())
-            return "someone is dead";
+        if (!bot->IsAlive())
+            return "the bot is dead";
 
         if (bot->IsInCombat())
             return "the bot is in combat";
@@ -571,12 +589,192 @@ namespace
         return nullptr;
     }
 
+    // For every kind that acts on the asker in person (trade, stone, buff): same map, alive.
+    char const* CheckNearAsker(Player* bot, Player* asker)
+    {
+        if (bot->GetMap() != asker->GetMap())
+            return "not on the same map";
+
+        if (!asker->IsAlive())
+            return "the asker is dead";
+
+        return nullptr;
+    }
+
+    // --- summon ----------------------------------------------------------------
+
+    float SummonDistance() { return std::max(0.0f, g_ActionsSummonDistance); }
+    float HelperRange()    { return std::max(0.0f, g_ActionsSummonHelperRange); }
+
+    uint32 CooldownFor(Verb verb)
+    {
+        return verb == Verb::Summon ? g_ActionsSummonCooldownSeconds : g_ActionsCooldownSeconds;
+    }
+
+    // The group member `name` names ("me" is the asker), or nullptr.
+    Player* FindGroupMember(Player* bot, Player* asker, std::string const& name)
+    {
+        std::string const wanted = TrimSpaces(name);
+        if (wanted.empty())
+            return nullptr;
+
+        if (StringEqualI(wanted, "me"))
+            return asker;
+
+        Group* group = bot->GetGroup();
+        if (!group)
+            return nullptr;
+
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* member = ref->GetSource())
+                if (StringEqualI(member->GetName(), wanted))
+                    return member;
+
+        return nullptr;
+    }
+
+    // Whether `target` can be summoned to the bot now: grouped, online, alive, out of combat, far away (another map,
+    // or beyond Actions.SummonDistance), no summon pending, and allowed into the bot's instance by the core's own
+    // rule for summons (Spell::CheckCast, SPELL_EFFECT_SUMMON_PLAYER).
+    char const* CheckSummonTarget(Player* bot, Player* target)
+    {
+        if (!target || !target->IsInWorld())
+            return "they are not online";
+
+        if (target == bot)
+            return "the bot cannot summon itself";
+
+        if (!target->GetGroup() || target->GetGroup() != bot->GetGroup())
+            return "they are not in the group";
+
+        if (!target->IsAlive())
+            return "they are dead";
+
+        if (target->IsInCombat())
+            return "they are in combat";
+
+        if (target->IsInFlight())
+            return "they are on a flight";
+
+        if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
+            return "they already have a summon waiting";
+
+        if (target->GetMap() == bot->GetMap() && bot->IsWithinDistInMap(target, SummonDistance()))
+            return "they are close by already";
+
+        Map* map = bot->GetMap();
+        if (map->IsDungeon())
+        {
+            if (!sObjectMgr->GetInstanceTemplate(map->GetId()))
+                return "no summons into this instance";
+
+            if (!target->Satisfy(sObjectMgr->GetAccessRequirement(map->GetId(), map->GetDifficulty()), map->GetId()))
+                return "they may not enter this instance";
+        }
+
+        return nullptr;
+    }
+
+    // Can stand at the portal for the bot: a real bot of the group, near the bot, alive, out of combat and idle.
+    char const* CheckHelper(Player* bot, Player* helper)
+    {
+        if (!helper || !helper->IsInWorld())
+            return "a helper went offline";
+
+        if (!OllamaIsBotPlayer(helper) || !PlayerbotsMgr::instance().GetPlayerbotAI(helper))
+            return "a helper is not a bot";
+
+        if (!helper->GetGroup() || helper->GetGroup() != bot->GetGroup())
+            return "a helper left the group";
+
+        if (helper->GetMap() != bot->GetMap())
+            return "a helper left the map";
+
+        if (!helper->IsAlive())
+            return "a helper died";
+
+        if (helper->IsInCombat())
+            return "a helper is in combat";
+
+        return nullptr;
+    }
+
+    // Spelled out further down (the queue): whether a bot already acts or helps.
+    bool IsBotBusy(ObjectGuid guid);
+
+    // The idle bots of the group within Actions.SummonHelperRange of the bot, nearest first (never the target).
+    std::vector<Player*> FindHelpers(Player* bot, Player* target)
+    {
+        std::vector<Player*> helpers;
+        Group* group = bot->GetGroup();
+        if (!group)
+            return helpers;
+
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member || member == bot || member == target || CheckHelper(bot, member))
+                continue;
+
+            if (!bot->IsWithinDistInMap(member, HelperRange()) || IsBotBusy(member->GetGUID()) ||
+                member->IsNonMeleeSpellCast(false))
+                continue;
+
+            helpers.push_back(member);
+        }
+
+        std::sort(helpers.begin(), helpers.end(), [bot](Player* a, Player* b)
+        {
+            return bot->GetExactDist2dSq(a) < bot->GetExactDist2dSq(b);
+        });
+
+        return helpers;
+    }
+
+    // The ritual itself, whoever the target: the spell, its cost, the place, and two helpers.
+    char const* CheckRitual(Player* bot, Player* target, Plan& plan)
+    {
+        if (bot->GetMap()->IsBattlegroundOrArena())
+            return "no summons here";
+
+        plan.spellId = BestKnownSpell(bot, g_table.ritual);
+        if (!plan.spellId)
+            return "knows no Ritual of Summoning";
+
+        if (!CanCastNow(bot, sSpellMgr->GetSpellInfo(plan.spellId)))
+            return "cannot cast the ritual now";
+
+        std::vector<Player*> const helpers = FindHelpers(bot, target);
+        if (helpers.size() < 2)
+            return "not enough idle bots nearby to help";
+
+        plan.helpers = { helpers[0]->GetGUID(), helpers[1]->GetGUID() };
+        return nullptr;
+    }
+
     // Why the bot cannot do `verb` for `asker` right now, or nullptr; fills `plan` when it can. Used for the prompt
     // menu, for the check at delivery and again when the action starts.
-    char const* CheckVerb(Player* bot, Player* asker, Verb verb, Plan& plan)
+    // `arg` is the tag's argument; only summon reads it (the name of whom to summon).
+    char const* CheckVerb(Player* bot, Player* asker, Verb verb, Plan& plan, std::string const& arg = std::string())
     {
-        if (!Governor_ActionReady(bot->GetGUID(), asker->GetGUID(), VerbName(verb), g_ActionsCooldownSeconds))
+        if (!Governor_ActionReady(bot->GetGUID(), asker->GetGUID(), VerbName(verb), CooldownFor(verb)))
             return "on cooldown";
+
+        if (KindOf(verb) == Kind::Ritual)
+        {
+            Player* target = FindGroupMember(bot, asker, arg);
+            if (!target)
+                return "no group member by that name";
+
+            if (char const* why = CheckSummonTarget(bot, target))
+                return why;
+
+            plan.target = target->GetGUID();
+            return CheckRitual(bot, target, plan);
+        }
+
+        if (char const* why = CheckNearAsker(bot, asker))
+            return why;
 
         switch (KindOf(verb))
         {
@@ -635,6 +833,7 @@ namespace
                 return nullptr;
             }
             case Kind::CastOnAsker:
+            case Kind::Ritual:
             default:
                 plan.spellId = PickBuff(bot, asker);
                 return plan.spellId ? nullptr : "no buff to give";
@@ -654,7 +853,10 @@ namespace
         PutItem,        // put the item in and accept on the bot's side
         AwaitComplete,  // wait for the player to accept
         UseItem,        // use the stone on the asker
-        UseWait         // wait for it to land
+        UseWait,        // wait for it to land
+        RitualCast,     // summon: the bot starts Ritual of Summoning (the portal appears)
+        RitualGather,   // summon: the helpers walk to the portal and click it; the core finishes the ritual
+        ClosetUse       // summon: the bot targets the player and clicks the summoning portal the ritual left
     };
 
     struct PendingAction
@@ -663,9 +865,11 @@ namespace
         Verb        verb = Verb::None;
         ObjectGuid  bot;            // the bot that acts; this entry is in its queue
         ObjectGuid  asker;
-        // Other bots taking part (a ritual, stage L2). They count as busy while the action runs. Empty for now.
+        // Other bots taking part (the ritual's two portal clickers). Reserved when the action starts: they count as
+        // busy, their AI is paused and their movement cleared until it ends.
         std::vector<ObjectGuid> helpers;
-        std::string arg;            // the tag's argument ([do:<verb> <name>]); no L1 verb reads it
+        std::string arg;            // the tag's argument ([do:summon <name>])
+        ObjectGuid  target;         // summon: who is summoned
 
         Step              step = Step::Start;
         Clock::time_point stepDeadline;
@@ -680,6 +884,10 @@ namespace
         Step  afterApproach = Step::Start;
         float approachRange = 0.0f;
         bool  followIssued = false;
+
+        uint32 closetSpell = 0;     // summon: the spell the finished ritual casts (it makes the summoning portal)
+        uint32 channelSpell = 0;    // summon: the channel a helper holds at the portal
+        bool   ritualEnded = false; // summon: the portal or the channel went; give the core a moment to finish
     };
 
     constexpr std::size_t kMaxQueuedPerBot = 3;
@@ -687,6 +895,8 @@ namespace
     constexpr uint32      kHoldMs = 2000;           // AI pause, renewed on every tick while an action runs
     constexpr std::chrono::milliseconds kRetryMs(250);
     constexpr std::chrono::seconds      kWalkTimeout(20);
+    constexpr std::chrono::seconds      kRitualGatherTimeout(60);
+    constexpr std::chrono::seconds      kClosetTimeout(15);
 
     std::unordered_map<uint64, std::deque<PendingAction>> g_queues;   // bot guid -> its actions, front = running
     std::unordered_set<uint64> g_tradeOpened;                          // askers who accepted a bot's trade request
@@ -699,6 +909,18 @@ namespace
         if (own != g_queues.end() && !own->second.empty())
             return true;
 
+        for (auto const& [botRaw, queue] : g_queues)
+            if (!queue.empty())
+                for (ObjectGuid const& helper : queue.front().helpers)
+                    if (helper == guid)
+                        return true;
+
+        return false;
+    }
+
+    // Whether `guid` helps in another bot's running action.
+    bool IsHelping(ObjectGuid guid)
+    {
         for (auto const& [botRaw, queue] : g_queues)
             if (!queue.empty())
                 for (ObjectGuid const& helper : queue.front().helpers)
@@ -721,6 +943,10 @@ namespace
             case Step::AwaitBegin:
             case Step::AwaitComplete:
                 return TradeTimeout();
+            case Step::RitualGather:
+                return kRitualGatherTimeout;
+            case Step::ClosetUse:
+                return kClosetTimeout;
             default:
                 return std::chrono::seconds(10);
         }
@@ -798,6 +1024,37 @@ namespace
         bot->GetSession()->HandleCancelTradeOpcode(packet);
     }
 
+    // Ends `player`'s channel if it is `spellId` (the ritual on the bot, or the portal channel on a helper).
+    void StopChannel(Player* player, uint32 spellId)
+    {
+        if (!player || !spellId)
+            return;
+
+        if (Spell* channel = player->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+            if (channel->m_spellInfo->Id == spellId)
+                player->InterruptSpell(CURRENT_CHANNELED_SPELL);
+    }
+
+    // Gives the helpers back to their AI, stops them, and on a failure ends their portal channel.
+    void ReleaseHelpers(PendingAction& a, bool ok)
+    {
+        for (ObjectGuid const& guid : a.helpers)
+        {
+            Player* helper = ObjectAccessor::FindPlayer(guid);
+            if (!helper)
+                continue;
+
+            if (!ok)
+                StopChannel(helper, a.channelSpell);
+
+            StopInPlace(helper);
+            if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(helper))
+                ai->SetNextCheckDelay(0);
+        }
+
+        a.helpers.clear();
+    }
+
     bool Finish(PendingAction& a, Player* bot, bool ok, std::string const& why)
     {
         // Only the action waiting for the window owns the asker's "window open" flag; another bot's action for the
@@ -805,13 +1062,20 @@ namespace
         if (a.step == Step::AwaitBegin || a.step == Step::PutItem)
             g_tradeOpened.erase(a.asker.GetRawValue());
 
+        // A failed ritual: the bot's channel ends, which also removes the portal (Spell::cancel) and gives the spell
+        // its cooldown back. A summoning portal the ritual already made stays for anyone to click.
+        if (!ok && bot && KindOf(a.verb) == Kind::Ritual)
+            StopChannel(bot, a.spellId);
+
+        ReleaseHelpers(a, ok);
+
         if (bot)
         {
             // Give the bot back to its AI on every exit.
             if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot))
                 ai->SetNextCheckDelay(0);
 
-            if (a.step == Step::Approach)
+            if (a.step == Step::Approach || a.step == Step::ClosetUse)
                 StopInPlace(bot);
         }
 
@@ -836,6 +1100,44 @@ namespace
         g_stats.lastFailure = fmt::format("{} {}: {}", bot ? bot->GetName() : a.bot.ToString(), VerbName(a.verb), why);
         LOG_DEBUG("module.ollamachat", "[Ollama Chat] Action {} ({}) failed: {}", a.id, VerbName(a.verb), why);
         return true;
+    }
+
+    // The summoning portal a finished ritual left (owned by the bot through the ritual's original caster), or the
+    // nearest one of its kind.
+    GameObject* FindCloset(PendingAction const& a, Player* bot)
+    {
+        if (!a.closetSpell)
+            return nullptr;
+
+        if (GameObject* closet = bot->GetGameObject(a.closetSpell))
+            return closet;
+
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(a.closetSpell);
+        if (!info)
+            return nullptr;
+
+        for (SpellEffectInfo const& effect : info->Effects)
+            if (effect.Effect == SPELL_EFFECT_TRANS_DOOR && effect.MiscValue > 0)
+                return bot->FindNearestGameObject(uint32(effect.MiscValue), 30.0f, true);
+
+        return nullptr;
+    }
+
+    // A short line to the bot's party or raid; nothing when empty.
+    void SayToGroup(Player* bot, std::string const& text)
+    {
+        if (text.empty())
+            return;
+
+        PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
+        Group* group = bot->GetGroup();
+        if (!ai || !group)
+            return;
+
+        if (group->isRaidGroup())
+            ai->SayToRaid(text);
+        else
+            ai->SayToParty(text);
     }
 
     // Sends the bot over to the asker when it is out of `range`; false when it already is in range. `failure` is set
@@ -917,14 +1219,39 @@ namespace
         if (char const* why = CheckPair(bot, asker))
             return fail(why);
 
+        // Checked per kind: a trade, stone or buff needs the asker in person; a summon needs its helpers and target.
+        if (KindOf(a.verb) != Kind::Ritual)
+        {
+            if (char const* why = CheckNearAsker(bot, asker))
+                return fail(why);
+        }
+        else if (a.step != Step::Start)
+        {
+            for (ObjectGuid const& guid : a.helpers)
+                if (char const* why = CheckHelper(bot, ObjectAccessor::FindPlayer(guid)))
+                    return fail(why);
+
+            Player* target = ObjectAccessor::FindPlayer(a.target);
+            if (!target || !target->GetGroup() || target->GetGroup() != bot->GetGroup())
+                return fail("the one to summon left the group or logged out");
+        }
+
         if (now > a.deadline)
             return fail("took too long");
 
         // The bot's own strategies stay out of the way for the whole action (cast, walk and trade): they would follow
-        // the master off mid-cast, or cast something else over it. Renewed every tick, released in Finish.
+        // the master off mid-cast, or cast something else over it. The same for every helper. Renewed every tick,
+        // released in Finish.
         if (a.step != Step::Start)
+        {
             if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot))
                 ai->SetNextCheckDelay(kHoldMs);
+
+            for (ObjectGuid const& guid : a.helpers)
+                if (Player* helper = ObjectAccessor::FindPlayer(guid))
+                    if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(helper))
+                        ai->SetNextCheckDelay(kHoldMs);
+        }
 
         if (now < a.waitUntil)
             return false;
@@ -933,22 +1260,37 @@ namespace
         {
             case Step::Start:
             {
+                // Re-checked in full, helpers included: they are picked now, idle and near, and reserved here.
                 Plan plan;
-                if (char const* why = CheckVerb(bot, asker, a.verb, plan))
+                if (char const* why = CheckVerb(bot, asker, a.verb, plan, a.arg))
                     return fail(why);
 
                 Governor_NoteAction(a.bot, a.asker, VerbName(a.verb));
                 ++g_stats.started;
                 a.spellId = plan.spellId;
                 a.itemGuid = plan.itemGuid;
+                a.target = plan.target;
+                a.helpers = plan.helpers;
 
                 if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot))
                     ai->SetNextCheckDelay(kHoldMs);
 
                 StopInPlace(bot);
+                for (ObjectGuid const& guid : a.helpers)
+                {
+                    if (Player* helper = ObjectAccessor::FindPlayer(guid))
+                    {
+                        if (PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(helper))
+                            ai->SetNextCheckDelay(kHoldMs);
+
+                        StopInPlace(helper);
+                    }
+                }
 
                 Step next = Step::Cast;
-                if (!a.itemGuid.IsEmpty())
+                if (KindOf(a.verb) == Kind::Ritual)
+                    next = Step::RitualCast;
+                else if (!a.itemGuid.IsEmpty())
                     next = KindOf(a.verb) == Kind::TradeItem ? Step::OpenTrade : Step::UseItem;
 
                 Go(a, next, now);
@@ -1176,6 +1518,177 @@ namespace
 
                 return HasSoulstone(asker) ? Finish(a, bot, true, "") : fail("the soulstone did not take");
             }
+
+            case Step::RitualCast:
+            {
+                if (now > a.stepDeadline)
+                    return fail("could not start the ritual");
+
+                if (bot->IsNonMeleeSpellCast(false))
+                    return false;
+
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(a.spellId);
+                if (!info)
+                    return fail("the spell is gone");
+
+                if (!ReadyToCast(bot, info) || bot->GetSpellHistory()->HasGlobalCooldown(info))
+                {
+                    a.waitUntil = now + kRetryMs;
+                    return false;
+                }
+
+                SpellCastResult const result = bot->CastSpell(bot, a.spellId, TRIGGERED_NONE);
+                if (result != SPELL_CAST_OK)
+                {
+                    if (IsPassingFailure(result))
+                        a.waitUntil = now + kRetryMs;
+                    else if (++a.attempts >= kMaxCastAttempts)
+                        return fail("the ritual would not start");
+                    else
+                        a.waitUntil = now + std::chrono::seconds(1);
+
+                    return false;
+                }
+
+                Go(a, Step::RitualGather, now);
+                a.waitUntil = now + std::chrono::milliseconds(500);
+                return false;
+            }
+
+            case Step::RitualGather:
+            {
+                if (FindCloset(a, bot))
+                {
+                    ReleaseHelpers(a, true);
+                    Go(a, Step::ClosetUse, now);
+                    a.attempts = 0;
+                    return false;
+                }
+
+                GameObject* portal = bot->GetGameObject(a.spellId);
+                Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                if (!portal || !channel || channel->m_spellInfo->Id != a.spellId)
+                {
+                    // The core ends the channel and removes the portal when the ritual completes, then the portal
+                    // casts the spell that makes the summoning portal: give it a moment before calling it a failure.
+                    if (!a.ritualEnded)
+                    {
+                        a.ritualEnded = true;
+                        a.waitUntil = now + std::chrono::seconds(2);
+                        return false;
+                    }
+
+                    return fail("the ritual was interrupted");
+                }
+
+                GameObjectTemplate const* goInfo = portal->GetGOInfo();
+                if (goInfo->type != GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+                    return fail("the ritual made no ritual portal");
+
+                // As GameObject::Update does: the template names a spell that does not exist, the core casts 61993.
+                a.closetSpell = goInfo->summoningRitual.spellId == 62330 ? 61993 : goInfo->summoningRitual.spellId;
+                a.channelSpell = goInfo->summoningRitual.animSpell ? goInfo->summoningRitual.animSpell
+                                                                   : portal->GetSpellId();
+
+                if (now > a.stepDeadline)
+                    return fail("the helpers did not get to the portal in time");
+
+                // A real player may click too: once the core counts enough clickers, the helpers just wait.
+                bool const full = portal->GetUniqueUseCount() >= goInfo->summoningRitual.reqParticipants;
+
+                SpellInfo const* channelInfo = sSpellMgr->GetSpellInfo(a.channelSpell);
+                for (std::size_t i = 0; i < a.helpers.size(); ++i)
+                {
+                    Player* helper = ObjectAccessor::FindPlayer(a.helpers[i]);
+                    if (!helper)
+                        continue;
+
+                    if (Spell* own = helper->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                        if (own->m_spellInfo->Id == a.channelSpell)
+                            continue;   // at the portal, channeling; the core counts it
+
+                    if (full)
+                        continue;
+
+                    float const reach = portal->GetInteractionDistance() - 0.5f;
+                    if (!portal->IsWithinDistInMap(helper, std::max(1.0f, reach)))
+                    {
+                        if (!helper->isMoving())
+                        {
+                            // Each helper takes its own side of the portal.
+                            float x, y, z;
+                            portal->GetClosePoint(x, y, z, helper->GetObjectSize(), 1.5f,
+                                                  float(M_PI) * 0.5f * float(i * 2 + 1), helper);
+                            helper->GetMotionMaster()->Clear();
+                            helper->GetMotionMaster()->MovePoint(0, x, y, z);
+                        }
+
+                        continue;
+                    }
+
+                    if (channelInfo && !ReadyToCast(helper, channelInfo))
+                        continue;
+
+                    WorldPacket use(CMSG_GAMEOBJ_USE, 8);
+                    use << portal->GetGUID();
+                    helper->GetSession()->HandleGameObjectUseOpcode(use);
+                }
+
+                a.waitUntil = now + std::chrono::milliseconds(500);
+                return false;
+            }
+
+            case Step::ClosetUse:
+            {
+                Player* target = ObjectAccessor::FindPlayer(a.target);
+                if (!target)
+                    return fail("the one to summon logged out");
+
+                // Done once the request is out; accepting it is up to them.
+                if (a.attempts > 0 && target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                {
+                    SayToGroup(bot, SafeFormat(g_ActionsSummonLine, fmt::arg("target_name", target->GetName())));
+                    return Finish(a, bot, true, "");
+                }
+
+                if (now > a.stepDeadline)
+                    return fail("the summon did not go out");
+
+                if (char const* why = CheckSummonTarget(bot, target))
+                    return fail(why);
+
+                GameObject* closet = FindCloset(a, bot);
+                if (!closet)
+                    return fail("the summoning portal is gone");
+
+                if (!closet->IsWithinDistInMap(bot, std::max(1.0f, closet->GetInteractionDistance() - 0.5f)))
+                {
+                    if (!bot->isMoving())
+                    {
+                        float x, y, z;
+                        closet->GetClosePoint(x, y, z, bot->GetObjectSize(), 1.5f, 0.0f, bot);
+                        bot->GetMotionMaster()->Clear();
+                        bot->GetMotionMaster()->MovePoint(0, x, y, z);
+                    }
+
+                    a.waitUntil = now + std::chrono::milliseconds(500);
+                    return false;
+                }
+
+                if (bot->isMoving())
+                    StopInPlace(bot);
+
+                // The summoning portal summons whoever its user has targeted.
+                bot->SetSelection(target->GetGUID());
+
+                WorldPacket use(CMSG_GAMEOBJ_USE, 8);
+                use << closet->GetGUID();
+                bot->GetSession()->HandleGameObjectUseOpcode(use);
+
+                ++a.attempts;
+                a.waitUntil = now + std::chrono::seconds(1);
+                return false;
+            }
         }
 
         return fail("unknown step");
@@ -1296,6 +1809,56 @@ bool OllamaActions_IsKnownVerb(std::string const& verb)
 
 namespace
 {
+    constexpr std::size_t kMaxSummonNames = 4;
+
+    // The summon entries of the menu: one per group member the bot could summon right now (at most four), so the
+    // model picks a real name. The ritual's own checks (spell, place, helpers) are the same for every name.
+    uint32 SummonMenu(Player* bot, Player* asker, std::string* list)
+    {
+        if (g_ActionsTextSummon.empty() || g_table.ritual.empty())
+            return 0;
+
+        if (!Governor_ActionReady(bot->GetGUID(), asker->GetGUID(), VerbName(Verb::Summon), CooldownFor(Verb::Summon)))
+            return 0;
+
+        Group* group = bot->GetGroup();
+        if (!group)
+            return 0;
+
+        std::vector<Player*> targets;
+        for (GroupReference* ref = group->GetFirstMember(); ref && targets.size() < kMaxSummonNames; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (member && member->IsInWorld() && !CheckSummonTarget(bot, member))
+                targets.push_back(member);
+        }
+
+        if (targets.empty())
+            return 0;
+
+        // Helpers and spell once, against the first target (FindHelpers only leaves the target out).
+        Plan plan;
+        if (CheckRitual(bot, targets.front(), plan))
+            return 0;
+
+        if (list)
+        {
+            for (Player* target : targets)
+            {
+                std::string const text = SafeFormat(g_ActionsTextSummon, fmt::arg("target_name", target->GetName()));
+                if (text.empty())
+                    continue;
+
+                if (!list->empty())
+                    *list += "; ";
+
+                *list += fmt::format("[do:summon {}] {}", target->GetName(), text);
+            }
+        }
+
+        return VerbBit(Verb::Summon);
+    }
+
     // The verbs this bot can offer the asker right now, as a VerbBit mask; `list`, when given, gets the menu text.
     uint32 BuildMenu(Player* bot, Player* asker, std::string* list)
     {
@@ -1307,6 +1870,12 @@ namespace
         uint32 mask = 0;
         for (Verb verb : AllVerbs)
         {
+            if (verb == Verb::Summon)
+            {
+                mask |= SummonMenu(bot, asker, list);
+                continue;
+            }
+
             Plan plan;
             if (CheckVerb(bot, asker, verb, plan))
                 continue;
@@ -1486,7 +2055,7 @@ bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verbNa
     EnsureTable();
 
     Plan plan;
-    if (char const* why = CheckVerb(bot, asker, verb, plan))
+    if (char const* why = CheckVerb(bot, asker, verb, plan, arg))
         return reject(why);
 
     PendingAction action;
@@ -1496,6 +2065,8 @@ bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verbNa
     action.asker = asker->GetGUID();
     action.arg = arg;
     action.deadline = Clock::now() + std::chrono::seconds(60) + 2 * TradeTimeout() + 2 * kWalkTimeout;
+    if (KindOf(verb) == Kind::Ritual)
+        action.deadline = Clock::now() + std::chrono::seconds(30) + kRitualGatherTimeout + kClosetTimeout;
     action.stepDeadline = action.deadline;
     g_queues[bot->GetGUID().GetRawValue()].push_back(std::move(action));
 
@@ -1513,7 +2084,11 @@ void OllamaActions_Update(uint32_t /*diff*/)
     for (auto it = g_queues.begin(); it != g_queues.end(); )
     {
         std::deque<PendingAction>& queue = it->second;
-        if (!queue.empty() && Advance(queue.front(), now))
+
+        // A bot that is a helper in another bot's ritual starts nothing of its own until that ends.
+        bool const helping = !queue.empty() && queue.front().step == Step::Start &&
+                             IsHelping(queue.front().bot);
+        if (!queue.empty() && !helping && Advance(queue.front(), now))
             queue.pop_front();
 
         it = queue.empty() ? g_queues.erase(it) : std::next(it);

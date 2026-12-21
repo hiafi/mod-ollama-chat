@@ -18,6 +18,7 @@ class Player;
 // [do:water], the worker strips every tag from the text, and delivery hands the tag to OllamaActions_Request, which
 // re-validates everything on the world thread and queues the action. OllamaActions_Update drives each queued action
 // through a small state machine (cast, open a trade, put the item in, accept) with a timeout on every step.
+// [do:summon <name>] runs Ritual of Summoning with two helper bots reserved in the same entry.
 //
 // Everything here except OllamaActions_ExtractTag and OllamaActions_IsKnownVerb is WORLD THREAD ONLY.
 // --------------------------------------------------------------------------

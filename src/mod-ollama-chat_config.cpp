@@ -346,6 +346,12 @@ std::string g_ActionsKeywordsFood;
 std::string g_ActionsKeywordsHealthstone;
 std::string g_ActionsKeywordsSoulstone;
 std::string g_ActionsKeywordsBuff;
+std::string g_ActionsKeywordsSummon;
+std::string g_ActionsTextSummon;
+std::string g_ActionsSummonLine;
+float       g_ActionsSummonDistance         = 100.0f;
+float       g_ActionsSummonHelperRange      = 30.0f;
+uint32_t    g_ActionsSummonCooldownSeconds  = 30;
 
 // --------------------------------------------
 // Personality and Prompt Data
@@ -810,6 +816,16 @@ void LoadOllamaChatConfig()
         "soulstone,ss");
     g_ActionsKeywordsBuff             = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Buff",
         "buff,int,fort,motw,mark,kings,might,wisdom");
+    g_ActionsKeywordsSummon           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Summon",
+        "summon,summ,sum me,port me");
+    g_ActionsTextSummon               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Summon",
+        "summon {target_name} here");
+    g_ActionsSummonLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonLine",
+        "summon's up for {target_name}");
+    g_ActionsSummonDistance           = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonDistance", 100.0f);
+    g_ActionsSummonHelperRange        = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonHelperRange", 30.0f);
+    g_ActionsSummonCooldownSeconds    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.SummonCooldownSeconds",
+        30);
     OllamaActions_InvalidateCache();
 
     g_DefaultPersonalityPrompt        = sConfigMgr->GetOption<std::string>("OllamaChat.DefaultPersonalityPrompt", "");

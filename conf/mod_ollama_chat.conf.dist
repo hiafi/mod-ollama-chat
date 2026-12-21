@@ -725,7 +725,8 @@ OllamaChat.Situation.RaidSummaryAbove = 5
 
 # OllamaChat.Actions.Enable
 #     Description: Lets a bot act on what a real player asks it for in chat: conjure water or food and trade it over,
-#                  make a healthstone and trade it, put a soulstone on them, or buff them. Only a real (non-bot)
+#                  make a healthstone and trade it, put a soulstone on them, buff them, or summon a group member
+#                  with Ritual of Summoning (two other bots of the group click the portal). Only a real (non-bot)
 #                  player in the bot's own group can ask, in party or raid chat or in a whisper to the bot. The reply
 #                  prompt then carries a short menu (Actions.PromptTemplate) of the things this bot can do for them
 #                  right now: it knows the spell, has the mana and reagents (or already holds the item), is out of
@@ -765,11 +766,15 @@ OllamaChat.Actions.PromptTemplate = " You can do these things for {player_name} 
 #       healthstone  make a healthstone and trade it     (warlock: Create Healthstone, or one it already holds)
 #       soulstone    put a soulstone on the asker        (warlock: Create Soulstone, or one it already holds)
 #       buff         cast a buff on the asker            (any class: the first of Actions.BuffSpells it can give)
+#       summon       summon a group member               (warlock: Ritual of Summoning; see Actions.Summon*)
+#                    Text.Summon is listed once per group member who can be summoned, as [do:summon <name>], and
+#                    names them with {target_name}.
 OllamaChat.Actions.Text.Water = "conjure water and trade it to them"
 OllamaChat.Actions.Text.Food = "conjure food and trade it to them"
 OllamaChat.Actions.Text.Healthstone = "make a healthstone and trade it to them"
 OllamaChat.Actions.Text.Soulstone = "put a soulstone on them"
 OllamaChat.Actions.Text.Buff = "cast {spell_name} on them"
+OllamaChat.Actions.Text.Summon = "summon {target_name} here"
 
 # OllamaChat.Actions.SilentLine
 #     Description: What the bot says when its reply was only the tag. Empty: it acts without a word.
@@ -821,6 +826,36 @@ OllamaChat.Actions.Keywords.Food = "food,hungry"
 OllamaChat.Actions.Keywords.Healthstone = "healthstone,hs,lock candy"
 OllamaChat.Actions.Keywords.Soulstone = "soulstone,ss"
 OllamaChat.Actions.Keywords.Buff = "buff,int,fort,motw,mark,kings,might,wisdom"
+OllamaChat.Actions.Keywords.Summon = "summon,summ,sum me,port me"
+
+# OllamaChat.Actions.SummonDistance
+#     Description: [do:summon <name>]: a warlock bot that knows Ritual of Summoning starts the ritual, two other idle
+#                  bots of the group walk to the portal and click it, and when the core completes the ritual the
+#                  warlock targets <name> and clicks the summoning portal it leaves: <name> gets the summon request
+#                  (accepting it is up to them). A group member can be summoned when online, alive, out of combat,
+#                  with no summon waiting, allowed into the warlock's instance, and either on another map or more than
+#                  this many yards away. The menu lists up to four such names. A real player may click the portal
+#                  too; the core counts them.
+#     Default:     100
+OllamaChat.Actions.SummonDistance = 100
+
+# OllamaChat.Actions.SummonHelperRange
+#     Description: How close (in yards) to the warlock the two helper bots must be: alive, out of combat and not busy
+#                  with another action. They are reserved for the whole ritual.
+#     Default:     30
+OllamaChat.Actions.SummonHelperRange = 30
+
+# OllamaChat.Actions.SummonCooldownSeconds
+#     Description: Actions.CooldownSeconds for summon (per bot, asker and action). The spell keeps its own cooldown;
+#                  a ritual that fails gets it back.
+#     Default:     30
+OllamaChat.Actions.SummonCooldownSeconds = 30
+
+# OllamaChat.Actions.SummonLine
+#     Description: What the warlock says in party or raid chat when the summon request has gone out. {target_name}
+#                  is who was summoned. Empty: nothing.
+#     Default:     "summon's up for {target_name}"
+OllamaChat.Actions.SummonLine = "summon's up for {target_name}"
 
 # --------------------------------------------
 # ENVIRONMENTAL/CONTEXTUAL TEMPLATES

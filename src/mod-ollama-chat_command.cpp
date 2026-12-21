@@ -572,8 +572,20 @@ bool OllamaChatConfigCommand::HandleOllamaTestCommand(ChatHandler* handler, Acor
 }
 
 bool OllamaChatConfigCommand::HandleOllamaActionCommand(ChatHandler* handler, std::string botName, std::string verb,
-                                                        Optional<std::string> askerName)
+                                                        Optional<std::string> first, Optional<std::string> second)
 {
+    std::transform(verb.begin(), verb.end(), verb.begin(), [](unsigned char c) { return std::tolower(c); });
+
+    // summon takes whom to summon first ("me" = the asker); every other verb takes only the asker.
+    const bool summon = verb == "summon";
+    std::string arg = summon && first ? *first : std::string();
+    Optional<std::string> askerName = summon ? second : first;
+    if (summon && arg.empty())
+    {
+        handler->PSendSysMessage("OllamaChat: usage .ollama action <bot> summon <name|me> [asker].");
+        return true;
+    }
+
     Player* bot = ObjectAccessor::FindPlayerByName(botName);
     if (!bot)
     {
@@ -594,10 +606,8 @@ bool OllamaChatConfigCommand::HandleOllamaActionCommand(ChatHandler* handler, st
         return true;
     }
 
-    std::transform(verb.begin(), verb.end(), verb.begin(), [](unsigned char c) { return std::tolower(c); });
-
     std::string reason;
-    if (OllamaActions_Request(bot, asker, verb, std::string(), 0, true, reason))
+    if (OllamaActions_Request(bot, asker, verb, arg, 0, true, reason))
         handler->PSendSysMessage("OllamaChat: {} queued '{}' for {}. `.ollama status` shows how it ends.",
                                  bot->GetName(), verb, asker->GetName());
     else
