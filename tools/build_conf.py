@@ -309,6 +309,7 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.Actions.Text.SummonSelf": {"target_name"},
     "OllamaChat.Actions.SummonLine": {"target_name"},
     "OllamaChat.Actions.SummonClickLine": {"player_name", "target_name"},
+    "OllamaChat.Actions.SummonRitualLine": {"player_name", "target_name"},
     "OllamaChat.Actions.Text.SummonNone": {"reason"},
     "OllamaChat.Actions.SummonWhy.Cooldown": {"target_name", "player_name"},
     "OllamaChat.Actions.SummonWhy.Busy": {"target_name", "player_name"},

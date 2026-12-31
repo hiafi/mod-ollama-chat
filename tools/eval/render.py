@@ -332,7 +332,7 @@ DEFAULT_SUMMON_WHY = {
     "StoneHelper": "nobody close by is free to click the portal",
     "RitualCooldown": "your Ritual of Summoning is still on cooldown",
     "RitualCost": "you do not have the mana for Ritual of Summoning",
-    "RitualHelpers": "the ritual takes two other bots who are free and near you",
+    "RitualHelpers": "the ritual takes two other people who are free and near you",
     "NobodyFar": "everyone in the group is already close by",
     "TargetSelf": "you cannot summon yourself",
     "TargetOffline": "{target_name} is offline",
