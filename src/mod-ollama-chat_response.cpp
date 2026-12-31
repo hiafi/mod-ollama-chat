@@ -473,7 +473,7 @@ bool IsSpokenReasoning(const std::string& text, const std::string& botName, cons
             "a short reply", "a short response", "my personality", "the personality", "chat line", "status callout",
             "the user", "the speaker", "needs no reply", "needs no response",
             "the player wants", "the player is asking", "the player asked", "the player says", "the player said",
-            "length hint", "one thought per line", "the rule about", "breaks the rule", "reads oddly", "let me rephrase",
+            "length hint", "one thought per line", "breaks the rule", "reads oddly", "let me rephrase",
             "shorter version", "corrected version" }))
         return true;
 
@@ -492,7 +492,7 @@ bool IsSpokenReasoning(const std::string& text, const std::string& botName, cons
         const bool described = narrated || hasAny(line, speaker, { "is", "wants", "needs", "seems", "has", "mentioned",
             "typed", "thanked" });
         if (described && hasAny(line, " ", { "i should", "so id", "i can just", "fits", "would fit", "would work",
-                "makes sense to", "i need to say", "something like" }))
+                "makes sense to just", "i need to say", "something like" }))
             return true;
 
         if (narrated && line.compare(0, speaker.size(), speaker) == 0 &&

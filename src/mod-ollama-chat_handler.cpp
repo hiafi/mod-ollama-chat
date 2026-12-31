@@ -1159,10 +1159,21 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     // than globally. Party and raid chat key on the group, so a party does not start over at a zone border.
     const std::string scopeKey = OllamaScopeKey(player, sourceLocal, channelId,
                                                 channel ? channel->GetName() : std::string());
+    // A line that starts with a command word although a bot has just asked something: that bot answers it, nobody else
+    // does, and it triggers no bot action. mod-playerbots reads its command out of it as always.
+    bool commandAnswer = false;
     for (const std::string& blacklist : g_BlacklistCommands)
     {
         if (startsWithWord(trimmedMsg, blacklist))
         {
+            // Typed commands are lowercase; the other entries are addon traffic and ".playerbots".
+            if (!senderIsBot && std::islower(static_cast<unsigned char>(blacklist[0])) &&
+                OllamaRooms_AwaitsAnswer(scopeKey))
+            {
+                commandAnswer = true;
+                break;
+            }
+
             if (!senderIsBot)
                 OllamaRooms_NotePlayerLine(scopeKey, true);
             if (g_DebugEnabled)
@@ -1215,7 +1226,7 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         // A real player spoke here. This timestamp is what lets bots keep
         // talking to each other for a while afterwards.
         Governor_NoteHumanMessage(scopeKey);
-        OllamaRooms_NotePlayerLine(scopeKey, false);
+        OllamaRooms_NotePlayerLine(scopeKey, commandAnswer);
     }
     else
     {
@@ -1696,7 +1707,8 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     // Bot actions: a party or raid request that names no bot ("anyone got water?") goes to the bots that can do it,
     // when any can; otherwise the pick is unchanged. The usual cap and weighting then pick among them. With
     // OllamaChat.Actions.Enable off, OllamaActions_MessageVerbs is 0 and nothing changes.
-    if (!anyBotNamed && !senderIsBot && (sourceLocal == SRC_PARTY_LOCAL || sourceLocal == SRC_RAID_LOCAL))
+    if (!anyBotNamed && !senderIsBot && !commandAnswer &&
+        (sourceLocal == SRC_PARTY_LOCAL || sourceLocal == SRC_RAID_LOCAL))
     {
         const uint32_t wantedVerbs = OllamaActions_MessageVerbs(trimmedMsg);
         if (wantedVerbs)
@@ -1727,15 +1739,31 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     }
 
     // A bot said something to the room a moment ago: this line is most likely the answer, so that bot takes it. Not
-    // when another bot was named, or when the line asks for something only some bots can do.
+    // when another bot was named, or when the line asks for something only some bots can do. It takes it in a fight too,
+    // whatever DisableRepliesInCombat says: the others do not know what it had said.
     Player* answeringBot = nullptr;
     if (!senderIsBot && !actionRequested && sourceLocal != SRC_WHISPER_LOCAL)
     {
         uint64_t const awaiting = OllamaRooms_AwaitingBot(scopeKey);
-        for (Player* bot : anyBotNamed ? finalCandidates : candidateBots)
-            if (awaiting && bot && bot->GetGUID().GetRawValue() == awaiting &&
-                !(g_DisableRepliesInCombat && bot->IsInCombat()))
-                answeringBot = bot;
+        if (awaiting)
+        {
+            Player* named = nullptr;
+            size_t firstMention = std::string::npos;
+            for (Player* bot : candidateBots)
+            {
+                if (bot->GetGUID().GetRawValue() == awaiting)
+                    answeringBot = bot;
+
+                size_t const pos = OllamaFindBotNameMention(trimmedMsg, bot->GetName());
+                if (pos < firstMention)
+                {
+                    firstMention = pos;
+                    named = bot;
+                }
+            }
+            if (named && named != answeringBot)
+                answeringBot = nullptr;
+        }
 
         if (answeringBot)
         {
@@ -1743,6 +1771,9 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
             Governor_NoteConversation(answeringBot->GetGUID(), player->GetGUID(), scopeKey);
         }
     }
+
+    if (commandAnswer && !answeringBot)
+        return;
 
     if (finalCandidates.empty())
     {
@@ -1899,7 +1930,8 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         OllamaActionOffer actionsOffered;
         std::string prompt = GenerateBotPrompt(bot, msg, player, sourceLocal,
                                                channel ? channel->GetName() : std::string(), botNamed,
-                                               botInConversation, &actionsOffered, answeredLine);
+                                               botInConversation, commandAnswer ? nullptr : &actionsOffered,
+                                               answeredLine);
         if (prompt.empty())
             continue;
 
@@ -2252,8 +2284,8 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
 
     // What this bot can do for the speaker right now (OllamaChat.Actions.*). Empty, and the prompt unchanged, unless
     // the feature is on and a real player in the bot's group asked in party, raid or a whisper.
-    std::string const actions = OllamaActions_BuildPromptSection(bot, player, source, playerMessage,
-                                                                 outActionsOffered);
+    std::string const actions = !outActionsOffered ? std::string()
+        : OllamaActions_BuildPromptSection(bot, player, source, playerMessage, outActionsOffered);
 
     prompt += actions;
 

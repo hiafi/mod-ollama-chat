@@ -354,6 +354,8 @@ OllamaChat.Party.TankPickWeight = 1
 # OllamaChat.BlacklistCommands
 #     Description: A comma-separated list of command prefixes that should be ignored by AI bots.
 #                  If a message starts with any of these prefixes, the bot will not respond.
+#                  Exception: while a bot's opener (OllamaChat.Opener.Enable) waits for its first answer, that bot
+#                  also answers a player's line that starts with a lowercase entry ("quest is done").
 #     Default:     
 OllamaChat.BlacklistCommands = autogear,talents,reset botAI,summon,release,revive,leave,attack,follow,flee,stay,runaway,grind,disperse,give leader,spells,cast ,quests,accept,drop,talk,reset,ss ,trainer,rti,rtsc,do ,ll ,e ,ue ,nc ,open,destroy,s ,b ,bank,gb ,u ,co ,ELVUI_VERSIONCHK,Asked,DPSMate_,LibGroupTalents,BLT,oRA3,Skada,HealBot,hbComms,questie,pfQuest,DBMv4-Ver,BWVQ3,add,remove,reset ai,report,state,help,log,stats,tank,offtank,healer,cc ,damage,boost,passive,defensive,aggressive,stay,guard,free,follow,assist,pet,stance,formation,rpg,emote,cheer,applaud,drink,eat,dance,attackers,reset instances,home,zone,who ,pos ,tele,grind,loot,quest,trainer,travel,teleport,homebind,unfollow,invite,uninvite,join,leave,leader,ready,release,save,update,reset talents,gear,trade,mail,ah ,ahscan,ahbid,ahbuy,ahsell,ahcancel,bag,repair,vendor,train,spells,reset spells,learn,unlearn,cast,uncast,use ,move,go ,look,stop,turn,face,wait,party,followleader,stayleader,moveleader,info,distance,debug,reset path,reset state,reset all,reset dungeon,reset raid,zone info,LHC40,RECOUNT,GTFO_v,Altoholic,DS_,DataStore
 
@@ -1578,6 +1580,7 @@ OllamaChat.RoomLines.AnswerWindow = 180
 #    OllamaChat.RoomLines.FollowTurns
 #        How many of the player's lines go to that bot before the usual pick
 #        among the bots applies again. Naming another bot always overrides it.
+#        It answers them in a fight too, whatever DisableRepliesInCombat says.
 #        Default: 3
 OllamaChat.RoomLines.FollowTurns = 3
 
@@ -1602,7 +1605,8 @@ OllamaChat.Opener.InGuild = 1
 #    OllamaChat.Opener.FirstDelayMax
 #        The first opener of a dungeon or raid run comes this many seconds after
 #        entering, once per run, as soon as chat has been quiet for QuietGap
-#        seconds and nobody is fighting.
+#        seconds and nobody is fighting. If a player has already said something in
+#        this run, it follows SilenceMin and SilenceMax instead.
 #        Defaults: 30, 90, 30
 OllamaChat.Opener.FirstDelayMin = 30
 OllamaChat.Opener.FirstDelayMax = 90
@@ -1669,7 +1673,9 @@ OllamaChat.Opener.GuildNews = "A little while ago {event_text}. Say something ab
 #        wipe, a boss kill, a death, loot (rare or better, or an uncommon item
 #        its new owner can use as an upgrade), and after those a level-up, a
 #        finished quest or a close call. This replaces the immediate event
-#        chatter for such a group. Guild event lines stay as they are.
+#        chatter for such a group: its bots comment on nothing else in party
+#        chat, strangers nearby included. Guild event lines still go to a guild
+#        with a real player online. Works with EnableEventChatter = 0 too.
 #        Default: 0
 OllamaChat.Reaction.Enable = 0
 
@@ -1685,13 +1691,19 @@ OllamaChat.Reaction.ChanceOther = 25
 OllamaChat.Reaction.SecondChance = 25
 
 #    OllamaChat.Reaction.ExpireSeconds
-#        An event is forgotten this long after its fight ended.
+#        An event is forgotten this long after its fight ended. For a wipe, a
+#        boss kill or a death the clock stops while the group fights again.
 #        Default: 30
 OllamaChat.Reaction.ExpireSeconds = 30
 
+#    OllamaChat.Reaction.MaxHoldSeconds
+#        Nothing is held longer than this, fight or not.
+#        Default: 180
+OllamaChat.Reaction.MaxHoldSeconds = 180
+
 #    OllamaChat.Reaction.CooldownSeconds
 #        Shortest time between two reactions in a group. A wipe or a boss kill
-#        ignores it.
+#        ignores it; anything else waits until it is over.
 #        Default: 15
 OllamaChat.Reaction.CooldownSeconds = 15
 

@@ -200,7 +200,7 @@ struct OllamaPersonalityTraits
     uint32_t                 weight = 100;   // relative chance in the random assignment; 0 = never
 };
 extern std::unordered_map<std::string, OllamaPersonalityTraits> g_PersonalityTraits;
-extern bool        g_PersonalityHasManualColumn;       // mod_ollama_chat_personality.manual exists
+extern bool        g_PersonalityHasRollColumns;        // mod_ollama_chat_personality has `manual` and `weighted`
 extern uint32_t    g_PersonalityInterestChance;        // percent, when no keyword matches
 extern std::string g_PersonalityInterestTemplate;      // {interests}
 
@@ -272,6 +272,7 @@ struct OllamaReactionConfig
     uint32_t chanceOther     = 25;
     uint32_t secondChance    = 25;
     uint32_t expireSeconds   = 30;
+    uint32_t maxHoldSeconds  = 180;
     uint32_t cooldownSeconds = 15;
     uint32_t openerHold      = 120;     // seconds
 

@@ -365,7 +365,7 @@ std::unordered_map<std::string, std::string> g_PersonalityPrompts;
 std::vector<std::string> g_PersonalityKeys;
 std::vector<std::string> g_PersonalityKeysRandomOnly;
 std::unordered_map<std::string, OllamaPersonalityTraits> g_PersonalityTraits;
-bool        g_PersonalityHasManualColumn = false;
+bool        g_PersonalityHasRollColumns = false;
 uint32_t    g_PersonalityInterestChance = 17;
 std::string g_PersonalityInterestTemplate;
 
@@ -615,9 +615,24 @@ void LoadBotPersonalityList()
         return;
     }
 
-    g_PersonalityHasManualColumn = CharacterTableHasColumns("mod_ollama_chat_personality", { "manual" });
+    g_PersonalityHasRollColumns = CharacterTableHasColumns("mod_ollama_chat_personality", { "manual", "weighted" });
 
-    QueryResult result = CharacterDatabase.Query("SELECT guid,personality FROM mod_ollama_chat_personality");
+    // Templates with different weights: a personality that was rolled without them (by an older build, whenever that
+    // ran) is not loaded, so the bot rolls a new one when it next speaks. One set by hand stays.
+    uint32 lowest = 0;
+    uint32 highest = 0;
+    for (std::string const& key : g_PersonalityKeysRandomOnly)
+    {
+        auto it = g_PersonalityTraits.find(key);
+        uint32 const weight = it == g_PersonalityTraits.end() ? 100 : it->second.weight;
+        lowest  = highest ? std::min(lowest, weight) : weight;
+        highest = std::max(highest, weight);
+    }
+    bool const reroll = g_PersonalityHasRollColumns && lowest != highest;
+
+    QueryResult result = CharacterDatabase.Query(reroll
+        ? "SELECT guid,personality FROM mod_ollama_chat_personality WHERE `manual` = 1 OR `weighted` = 1"
+        : "SELECT guid,personality FROM mod_ollama_chat_personality");
 
     if (!result)
     {
@@ -1177,6 +1192,7 @@ void LoadOllamaChatConfig()
     g_Reaction.chanceOther     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceOther", 25);
     g_Reaction.secondChance    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.SecondChance", 25);
     g_Reaction.expireSeconds   = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ExpireSeconds", 30);
+    g_Reaction.maxHoldSeconds  = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.MaxHoldSeconds", 180);
     g_Reaction.cooldownSeconds = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.CooldownSeconds", 15);
     g_Reaction.openerHold      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.OpenerHoldSeconds", 120);
     g_Reaction.promptTemplate  = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.PromptTemplate", "");

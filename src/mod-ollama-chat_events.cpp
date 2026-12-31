@@ -165,13 +165,15 @@ void OllamaBotEventChatter::DispatchGameEvent(Player* source, std::string type, 
 
     if (IsGuildEventType(type))
         OllamaRooms_NoteGuildNews(source->GetGuildId(), GuildNewsFor(source->GetName(), type, detail));
-    // With OllamaChat.Reaction.Enable a player's group gets one reaction when the fight is over instead.
-    else if (OllamaRooms_HandlesEventsOf(source))
-        return;
 
     const bool isGuildEvent = source->GetGuild() && g_EnableGuildEventChatter &&
                               IsGuildEventType(type) &&
                               GuildHasRealPlayerOnline(source->GetGuildId());
+
+    // With OllamaChat.Reaction.Enable a player's group gets one reaction when the fight is over instead. That holds
+    // for a guild event too when nobody in the guild would read it.
+    if (!isGuildEvent && OllamaRooms_HandlesEventsOf(source))
+        return;
 
     bool hasNearbyRealPlayer = false;
     for (auto const& pair : source->GetMap()->GetPlayers())
@@ -247,6 +249,10 @@ void OllamaBotEventChatter::DispatchGameEvent(Player* source, std::string type, 
     for (Player* bot : candidateBots)
     {
         if (g_DisableRepliesInCombat && bot->IsInCombat())
+            continue;
+
+        // Nor does a bot of such a group comment on strangers.
+        if (!isGuildEvent && OllamaRooms_HandlesEventsOf(bot))
             continue;
 
         uint32_t botChance;

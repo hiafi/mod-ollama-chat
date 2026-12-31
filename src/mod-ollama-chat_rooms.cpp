@@ -122,6 +122,7 @@ namespace
         std::deque<RecentText>  recent;     // for openers: what went on lately, in plain words
         std::deque<std::pair<uint64_t, TimePoint>> creditedBosses;
         bool                    inCombat = false;
+        TimePoint               combatEnded{};
         TimePoint               lastReaction{};
         uint64_t                lastReactor = 0;
         std::vector<HeldEvent>  asked;      // what the reaction on its way is about
@@ -137,12 +138,14 @@ namespace
     std::atomic<uint64_t> g_reactionsAsked{ 0 };
     std::atomic<uint64_t> g_reactionsSaid{ 0 };
 
-    constexpr uint32_t kGroupTickMs            = 3000;
+    constexpr uint32_t kGroupTickMs            = 1000;
     constexpr uint32_t kChannelTickMs          = 15000;
     constexpr double   kAudienceGoneSeconds    = 60.0;
     constexpr double   kRoomLifetimeSeconds    = 1800.0;
     constexpr double   kRecentLifetimeSeconds  = 900.0;
-    constexpr double   kSettleSeconds          = 3.0;     // loot follows the kill; let it join the same reaction
+    constexpr double   kSettleSeconds          = 3.0;     // several things in a row become one reaction
+    constexpr double   kUrgentSettleSeconds    = 1.8;     // a wipe or a boss kill; with the tick about 2 to 3 s
+    constexpr double   kCalmBeforeOpenerSeconds = 5.0;    // between two pulls the answer would come too late anyway
     constexpr double   kSecondExpireSeconds    = 20.0;
     constexpr double   kChannelOpenerGapSeconds = 120.0;  // General and guild do not both speak up at once
     constexpr uint32_t kTryAgainSeconds        = 60;
@@ -235,6 +238,18 @@ namespace
             case EventKind::CloseCall: return "it was close, " + ev.detail;
         }
         return "";
+    }
+
+    // Not worth forgetting because the group pulled again.
+    bool IsMajor(EventKind kind)
+    {
+        return kind == EventKind::Wipe || kind == EventKind::Boss || kind == EventKind::Death;
+    }
+
+    // Said at once, whatever the cooldown.
+    bool IsUrgent(EventKind kind)
+    {
+        return kind == EventKind::Wipe || kind == EventKind::Boss;
     }
 
     uint32_t ChanceOf(EventKind kind)
@@ -588,16 +603,19 @@ namespace
         bool                 inCombat = false;
     };
 
+    // Combat counts where a listener is: a member fighting on another map does not silence the group.
     GroupView LookAtGroup(Group* group)
     {
         GroupView view;
+        std::vector<Map*> fights;
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->GetSource();
             if (!member || !member->IsInWorld())
                 continue;
 
-            view.inCombat = view.inCombat || member->IsInCombat();
+            if (member->IsInCombat())
+                fights.push_back(member->GetMap());
             if (OllamaIsRealPlayer(member))
             {
                 if (!member->isAFK())
@@ -606,7 +624,28 @@ namespace
             else if (IsLiveBot(member))
                 view.bots.push_back(member);
         }
+        for (Player* listener : view.listeners)
+            view.inCombat = view.inCombat ||
+                std::find(fights.begin(), fights.end(), listener->GetMap()) != fights.end();
         return view;
+    }
+
+    // The room's combat clock; the caller holds g_roomsMutex.
+    void NoteCombat(Room& room, bool inCombat, TimePoint now)
+    {
+        if (room.inCombat == inCombat)
+            return;
+
+        room.inCombat = inCombat;
+        if (!inCombat)
+            room.combatEnded = now;
+        for (HeldEvent& ev : room.held)
+        {
+            if (!inCombat && ev.fightEnded == TimePoint{})
+                ev.fightEnded = now;
+            else if (inCombat && IsMajor(ev.kind))
+                ev.fightEnded = {};         // the next pull came before anyone spoke; it counts as the same fight
+        }
     }
 
     // Turns what was held during the fight into one reaction, or into nothing. True when it asked for one.
@@ -618,11 +657,6 @@ namespace
         {
             std::lock_guard<std::mutex> lock(g_roomsMutex);
             Room& room = RoomFor(scopeKey, now);
-            if (room.inCombat && !view.inCombat)
-                for (HeldEvent& ev : room.held)
-                    if (ev.fightEnded == TimePoint{})
-                        ev.fightEnded = now;
-            room.inCombat = view.inCombat;
             lastReactor = room.lastReactor;
 
             if (view.inCombat)
@@ -640,22 +674,37 @@ namespace
             else if (!room.held.empty())
             {
                 // What happened outside a fight counts from the moment it happened.
-                TimePoint newest{};
+                auto const since = [now](HeldEvent const& ev)
+                {
+                    return SecondsSince(std::max(ev.when, ev.fightEnded), now);
+                };
+                room.held.erase(std::remove_if(room.held.begin(), room.held.end(), [&](HeldEvent const& ev)
+                {
+                    return since(ev) > g_Reaction.expireSeconds ||
+                           SecondsSince(ev.when, now) > g_Reaction.maxHoldSeconds;
+                }), room.held.end());
+
+                bool urgent = false;
+                double urgentAge = 1e9;
+                double newestAge = 1e9;
                 for (HeldEvent const& ev : room.held)
-                    newest = std::max({ newest, ev.when, ev.fightEnded });
-                if (SecondsSince(newest, now) < kSettleSeconds)
+                {
+                    newestAge = std::min(newestAge, since(ev));
+                    if (IsUrgent(ev.kind))
+                    {
+                        urgent = true;
+                        urgentAge = std::min(urgentAge, since(ev));
+                    }
+                }
+
+                // Until the cooldown is over the rest stays held: boss loot is often rolled out just after the
+                // reaction to the kill.
+                if (room.held.empty() || (urgent ? urgentAge < kUrgentSettleSeconds
+                        : newestAge < kSettleSeconds ||
+                          SecondsSince(room.lastReaction, now) < g_Reaction.cooldownSeconds))
                     return false;
 
-                for (HeldEvent& ev : room.held)
-                    if (SecondsSince(std::max(ev.when, ev.fightEnded), now) <= g_Reaction.expireSeconds)
-                        events.push_back(std::move(ev));
-                room.held.clear();
-
-                if (SecondsSince(room.lastReaction, now) < g_Reaction.cooldownSeconds)
-                    events.erase(std::remove_if(events.begin(), events.end(), [](HeldEvent const& ev)
-                    {
-                        return ev.kind != EventKind::Wipe && ev.kind != EventKind::Boss;
-                    }), events.end());
+                events.swap(room.held);
             }
         }
 
@@ -715,13 +764,17 @@ namespace
                                                                           g_Opener.firstDelayMax)));
             }
 
+            bool const runNotOpened = instance && !room.openedInstances.count(instance);
+            if ((runNotOpened && now < room.firstDue) ||
+                SecondsSince(room.combatEnded, now) < kCalmBeforeOpenerSeconds)
+                return;
+
             if (view.inCombat || !room.held.empty() || room.second.active || now < room.holdUntil ||
                 now < room.nextTry)
                 return;
 
             double const quiet = SecondsSince(room.lastLine, now);
-            bool const firstOfRun = instance && !room.openedInstances.count(instance) && now >= room.firstDue &&
-                                    quiet >= g_Opener.quietGap;
+            bool const firstOfRun = runNotOpened && quiet >= g_Opener.quietGap;
             if (!firstOfRun && quiet < room.silenceSeconds)
                 return;
 
@@ -748,7 +801,9 @@ namespace
         std::string const scopeKey = OllamaScopeKey(view.listeners.front(), SRC_PARTY_LOCAL);
         {
             std::lock_guard<std::mutex> lock(g_roomsMutex);
-            NoteAudience(RoomFor(scopeKey, now), true, now);
+            Room& room = RoomFor(scopeKey, now);
+            NoteAudience(room, true, now);
+            NoteCombat(room, view.inCombat, now);
         }
 
         if (g_Reaction.enable && TickReactions(scopeKey, group, view, now))
@@ -876,7 +931,8 @@ namespace
 
         room.held.push_back(std::move(ev));
         if (room.held.size() > kMaxHeld)
-            room.held.erase(room.held.begin());
+            room.held.erase(std::max_element(room.held.begin(), room.held.end(),
+                [](HeldEvent const& a, HeldEvent const& b) { return a.kind < b.kind; }));   // the oldest of the least
     }
 
     // Usable, and a better item than what is worn in its slot.
@@ -901,8 +957,20 @@ namespace
         return proto->ItemLevel > old->ItemLevel;
     }
 
-    void NoteLoot(Player* player, Item* item)
+    // What this player just stored, if it is worth a reaction. The core stores an item and then calls the loot or roll
+    // hook, on the same thread. By the time the hook reaches this module another one may have sold the item, and an
+    // item that was never saved is freed at once (mod-junk-to-gold does that), so those hooks only confirm that the
+    // last stored item was loot and never touch it.
+    struct StoredItem
     {
+        uint64_t    player = 0;
+        std::string text;
+    };
+    thread_local StoredItem t_stored;
+
+    void NoteStored(Player* player, Item* item)
+    {
+        t_stored = {};
         if (!item || !OllamaRooms_HandlesEventsOf(player))
             return;
 
@@ -914,7 +982,15 @@ namespace
         if (proto->Quality == ITEM_QUALITY_UNCOMMON && !upgrade)
             return;
 
-        HoldEvent(player, EventKind::Loot, proto->Name1 + (upgrade ? ", an upgrade" : ""));
+        t_stored = { player->GetGUID().GetRawValue(), proto->Name1 + (upgrade ? ", an upgrade" : "") };
+    }
+
+    void NoteLooted(Player* player)
+    {
+        StoredItem stored;
+        std::swap(stored, t_stored);
+        if (stored.player && player && stored.player == player->GetGUID().GetRawValue())
+            HoldEvent(player, EventKind::Loot, std::move(stored.text));
     }
 }
 
@@ -947,6 +1023,9 @@ void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand)
     {
         room.unanswered = 0;
         room.second = {};
+        // The run already has its conversation; the next opener waits for a real silence.
+        if (room.instance)
+            room.openedInstances.insert(room.instance);
     }
     RestartSilence(room, IsGroupScope(scopeKey), now);
 }
@@ -964,6 +1043,17 @@ uint64_t OllamaRooms_AwaitingBot(std::string const& scopeKey)
     return it->second.line.bot;
 }
 
+bool OllamaRooms_AwaitsAnswer(std::string const& scopeKey)
+{
+    if (!g_Opener.enable)
+        return false;
+
+    std::lock_guard<std::mutex> lock(g_roomsMutex);
+    auto it = g_rooms.find(scopeKey);
+    return it != g_rooms.end() && it->second.line.bot && it->second.line.isOpener && !it->second.line.answered &&
+           SecondsSince(it->second.line.when, Clock::now()) <= g_RoomLines.answerWindow;
+}
+
 std::string OllamaRooms_TakeAnswer(std::string const& scopeKey, uint64_t botGuid)
 {
     std::lock_guard<std::mutex> lock(g_roomsMutex);
@@ -971,6 +1061,7 @@ std::string OllamaRooms_TakeAnswer(std::string const& scopeKey, uint64_t botGuid
     if (it == g_rooms.end() || it->second.line.bot != botGuid || !it->second.line.turnsLeft)
         return "";
 
+    it->second.unanswered = 0;
     RoomLine& line = it->second.line;
     --line.turnsLeft;
     line.when = Clock::now();
@@ -1072,6 +1163,7 @@ OllamaRoomEvents::OllamaRoomEvents()
     : PlayerScript("OllamaRoomEvents", {
           PLAYERHOOK_ON_PLAYER_JUST_DIED,
           PLAYERHOOK_ON_CREATURE_KILL_CREDIT,
+          PLAYERHOOK_ON_STORE_NEW_ITEM,
           PLAYERHOOK_ON_LOOT_ITEM,
           PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM,
           PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST,
@@ -1106,7 +1198,7 @@ void OllamaRoomEvents::OnPlayerCreatureKillCredit(Player* player, Creature* kill
     if (!killed || (!killed->isWorldBoss() && !killed->IsDungeonBoss()) || !OllamaRooms_HandlesEventsOf(player))
         return;
 
-    // The credit comes once per group member.
+    // One kill, one event.
     {
         TimePoint const now = Clock::now();
         uint64_t const guid = killed->GetGUID().GetRawValue();
@@ -1142,26 +1234,33 @@ void OllamaRoomEvents::OnPlayerCreatureKillCredit(Player* player, Creature* kill
     }
 }
 
-void OllamaRoomEvents::OnPlayerLootItem(Player* player, Item* item, uint32 /*count*/, ObjectGuid /*lootguid*/)
+void OllamaRoomEvents::OnPlayerStoreNewItem(Player* player, Item* item, uint32 /*count*/)
 {
-    NoteLoot(player, item);
+    NoteStored(player, item);
 }
 
-void OllamaRoomEvents::OnPlayerGroupRollRewardItem(Player* player, Item* item, uint32 /*count*/, RollVote /*voteType*/,
-                                                   Roll* /*roll*/)
+void OllamaRoomEvents::OnPlayerLootItem(Player* player, Item* /*maybeFreed*/, uint32 /*count*/, ObjectGuid /*lootguid*/)
 {
-    NoteLoot(player, item);
+    NoteLooted(player);
+}
+
+void OllamaRoomEvents::OnPlayerGroupRollRewardItem(Player* player, Item* /*maybeFreed*/, uint32 /*count*/,
+                                                   RollVote /*voteType*/, Roll* /*roll*/)
+{
+    NoteLooted(player);
 }
 
 void OllamaRoomEvents::OnPlayerCompleteQuest(Player* player, Quest const* quest)
 {
-    if (quest && OllamaRooms_HandlesEventsOf(player))
+    // The dungeon finder pays its reward out as a quest.
+    if (quest && !quest->IsDFQuest() && OllamaRooms_HandlesEventsOf(player))
         HoldEvent(player, EventKind::Quest, quest->GetTitle());
 }
 
 void OllamaRoomEvents::OnPlayerLevelChanged(Player* player, uint8 oldLevel)
 {
-    if (OllamaRooms_HandlesEventsOf(player) && player->GetLevel() > oldLevel)
+    // One level: a bot that playerbots sets to a new level did not earn it here.
+    if (OllamaRooms_HandlesEventsOf(player) && player->GetLevel() == oldLevel + 1)
         HoldEvent(player, EventKind::LevelUp, std::to_string(player->GetLevel()));
 }
 

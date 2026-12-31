@@ -55,6 +55,9 @@ void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand);
 // The bot whose line to the room a player's next line probably answers, or 0.
 uint64_t OllamaRooms_AwaitingBot(std::string const& scopeKey);
 
+// True while a bot's opener here has had no answer yet, within the answer window.
+bool OllamaRooms_AwaitsAnswer(std::string const& scopeKey);
+
 // That bot takes the player's line. Returns what it had said when this is the first answer, empty on later turns.
 std::string OllamaRooms_TakeAnswer(std::string const& scopeKey, uint64_t botGuid);
 
@@ -78,6 +81,7 @@ public:
 
     void OnPlayerJustDied(Player* player) override;
     void OnPlayerCreatureKillCredit(Player* player, Creature* killed) override;
+    void OnPlayerStoreNewItem(Player* player, Item* item, uint32 count) override;
     void OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid lootguid) override;
     void OnPlayerGroupRollRewardItem(Player* player, Item* item, uint32 count, RollVote voteType, Roll* roll) override;
     void OnPlayerCompleteQuest(Player* player, Quest const* quest) override;

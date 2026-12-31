@@ -99,7 +99,13 @@ std::string GetBotPersonality(Player* bot)
     }
     else
     {
-        CharacterDatabase.Execute("INSERT INTO mod_ollama_chat_personality (guid, personality) VALUES ({}, '{}')", botGuid, chosenPersonality);
+        // REPLACE: a row from before the weights may still be there (see LoadBotPersonalityList).
+        if (g_PersonalityHasRollColumns)
+            CharacterDatabase.Execute("REPLACE INTO mod_ollama_chat_personality (guid, personality, `weighted`) "
+                                      "VALUES ({}, '{}', 1)", botGuid, chosenPersonality);
+        else
+            CharacterDatabase.Execute("INSERT INTO mod_ollama_chat_personality (guid, personality) VALUES ({}, '{}')",
+                                      botGuid, chosenPersonality);
     }
 
     if(g_DebugEnabled)
@@ -180,7 +186,7 @@ bool SetBotPersonality(Player* bot, const std::string& personality)
     
     // Update in database
     // Marked as set by hand where the table can say so, so a later re-roll of the random ones can leave it alone.
-    if (g_PersonalityHasManualColumn)
+    if (g_PersonalityHasRollColumns)
         CharacterDatabase.Execute("REPLACE INTO mod_ollama_chat_personality (guid, personality, `manual`) "
                                   "VALUES ({}, '{}', 1)", botGuid, personality);
     else
