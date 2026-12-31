@@ -49,8 +49,13 @@ enum class OllamaLineRole : uint8_t
 
 // --- lines ----------------------------------------------------------------
 
-// A real player said something here. A bot command restarts the silence but is not an answer to anything.
-void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand);
+// A real player said something here. A bot command restarts the silence but is not an answer to anything; a greeting
+// does not use up the first opener of a run.
+void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand, bool isGreeting = false);
+
+// True when the line only says hello or ready (OllamaChat.Opener.Greetings), to a member of the speaker's group or to
+// everyone.
+bool OllamaRooms_IsGreeting(Player* speaker, std::string const& message);
 
 // The bot whose line to the room a player's next line probably answers, or 0.
 uint64_t OllamaRooms_AwaitingBot(std::string const& scopeKey);

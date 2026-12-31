@@ -1010,7 +1010,19 @@ std::string OllamaScopeKey(Player* speaker, ChatChannelSourceLocal source, uint3
 
 // --- lines ----------------------------------------------------------------
 
-void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand)
+bool OllamaRooms_IsGreeting(Player* speaker, std::string const& message)
+{
+    if (!g_Opener.enable || g_Opener.greetings.empty())
+        return false;
+
+    std::vector<std::string> names;
+    if (Group* group = speaker->GetGroup())
+        for (Group::MemberSlot const& member : group->GetMemberSlots())
+            names.push_back(member.name);
+    return IsGreetingLine(message, g_Opener.greetings, g_Opener.greetingFillers, names);
+}
+
+void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand, bool isGreeting)
 {
     if (!RoomsActive())
         return;
@@ -1023,8 +1035,9 @@ void OllamaRooms_NotePlayerLine(std::string const& scopeKey, bool isCommand)
     {
         room.unanswered = 0;
         room.second = {};
-        // The run already has its conversation; the next opener waits for a real silence.
-        if (room.instance)
+        // The run already has its conversation; the next opener waits for a real silence. Hello is not one: the first
+        // opener still comes, QuietGap seconds after the last answer to it.
+        if (room.instance && !isGreeting)
             room.openedInstances.insert(room.instance);
     }
     RestartSilence(room, IsGroupScope(scopeKey), now);

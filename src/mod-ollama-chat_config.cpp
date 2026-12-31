@@ -1182,6 +1182,8 @@ void LoadOllamaChatConfig()
     g_Opener.channelSilenceMin = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.ChannelSilenceMin", 600);
     g_Opener.channelSilenceMax = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.ChannelSilenceMax", 900);
     g_Opener.interestChance    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.InterestChance", 50);
+    g_Opener.greetings         = SplitString(sConfigMgr->GetOption<std::string>("OllamaChat.Opener.Greetings", ""), ',');
+    g_Opener.greetingFillers   = SplitString(sConfigMgr->GetOption<std::string>("OllamaChat.Opener.GreetingFillers", ""), ',');
     g_Opener.promptTemplate    = sConfigMgr->GetOption<std::string>("OllamaChat.Opener.PromptTemplate", "");
 
     g_Reaction.enable          = sConfigMgr->GetOption<bool>("OllamaChat.Reaction.Enable", false);

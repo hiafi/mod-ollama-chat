@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // --------------------------------------------------------------------------
 // How long a line should be.
@@ -26,5 +27,10 @@ std::string BuildLengthHint(OllamaLengthKind kind, std::string const& message = 
 
 // A question mark, or a question word (how, where, what, ...) anywhere in the line.
 bool LooksLikeQuestion(std::string const& message);
+
+// A line of at most five words that only says hello or ready: at least one of `greetings`, and nothing besides them,
+// `fillers` ("all", "guys") and `names`. Case, punctuation and stretched letters ("heyyy") do not matter.
+bool IsGreetingLine(std::string const& message, std::vector<std::string> const& greetings,
+                    std::vector<std::string> const& fillers, std::vector<std::string> const& names);
 
 #endif // MOD_OLLAMA_CHAT_STYLE_H

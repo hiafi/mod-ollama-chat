@@ -1612,6 +1612,19 @@ OllamaChat.Opener.FirstDelayMin = 30
 OllamaChat.Opener.FirstDelayMax = 90
 OllamaChat.Opener.QuietGap = 30
 
+#    OllamaChat.Opener.Greetings
+#    OllamaChat.Opener.GreetingFillers
+#        Comma-separated words, for example hi,hello,hey,o/,ready and
+#        all,guys,everyone. A player's line of at most five words that has a
+#        greeting in it, and nothing else but greetings, fillers and names of
+#        group members, does not count as having said something in this run: the
+#        first opener still comes, QuietGap seconds after the last line. Case,
+#        punctuation and stretched letters (heyyy) do not matter. Empty: every
+#        line counts.
+#        Defaults: empty
+OllamaChat.Opener.Greetings = ""
+OllamaChat.Opener.GreetingFillers = ""
+
 #    OllamaChat.Opener.SilenceMin
 #    OllamaChat.Opener.SilenceMax
 #        Seconds without any line in the group before the next opener, picked at
