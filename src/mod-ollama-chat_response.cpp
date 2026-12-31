@@ -473,13 +473,14 @@ bool IsSpokenReasoning(const std::string& text, const std::string& botName, cons
             "a short reply", "a short response", "my personality", "the personality", "chat line", "status callout",
             "the user", "the speaker", "needs no reply", "needs no response",
             "the player wants", "the player is asking", "the player asked", "the player says", "the player said",
-            "length hint", "one thought per line" }))
+            "length hint", "one thought per line", "the rule about", "breaks the rule", "reads oddly", "let me rephrase",
+            "shorter version", "corrected version" }))
         return true;
 
     // The bot described from outside.
     const std::string self = plain(botName);
     if (self.size() > 2 && hasAny(line, self, { "is", "was", "has", "would", "wants", "should", "could", "might",
-            "isnt", "doesnt", "needs", "likes", "knows", "just said", "asked", "said" }))
+            "isnt", "doesnt", "needs", "likes", "knows", "just said", "asked", "said", "says" }))
         return true;
 
     // The person being answered described from outside, together with a plan, or as the opening of a longer line.
