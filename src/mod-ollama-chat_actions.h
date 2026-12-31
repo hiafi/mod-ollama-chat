@@ -21,16 +21,17 @@ class Player;
 // [do:summon <name>] uses a meeting stone nearby, or runs Ritual of Summoning, with helper bots reserved in the same
 // entry; when the one summoned is a bot, the action accepts the summon for it.
 //
-// Everything here except OllamaActions_ExtractTag and OllamaActions_IsKnownVerb is WORLD THREAD ONLY.
+// Everything here except OllamaActions_ExtractTag, OllamaActions_IsKnownVerb and OllamaActions_IsClicking is WORLD
+// THREAD ONLY.
 // --------------------------------------------------------------------------
 
 // The action menu for the reply prompt, or "" when there is none: the feature is off, the speaker is a bot or not in
 // this bot's group, the channel is not party/raid/whisper, or the bot can do nothing for them right now. An empty
-// result leaves the prompt exactly as it was without the feature. A bot that knows Ritual of Summoning but can summon
-// nobody now gets a line that says so (Actions.Text.SummonNone), with or without a menu. `offeredVerbs`, when given,
-// gets the verbs on the menu as a bit mask (0 without a menu); pass it on to OllamaActions_Request.
+// result leaves the prompt exactly as it was without the feature. When `message` asks for a summon, a bot that knows
+// Ritual of Summoning but cannot summon now gets a line that says so (Actions.Text.SummonNone), with or without a
+// menu. `offer`, when given, gets what is on the menu (no verbs without one); pass it on to OllamaActions_Request.
 std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source,
-                                             uint32_t* offeredVerbs = nullptr);
+                                             std::string const& message, OllamaActionOffer* offer = nullptr);
 
 // The verbs a chat line asks for by keyword (OllamaChat.Actions.Keywords.*), as a bit mask; 0 when it names none or
 // the feature is off. Used to hand an unaddressed party/raid request to a bot that can do it.
@@ -48,16 +49,17 @@ bool OllamaActions_ExtractTag(std::string& text, std::string& verb, std::string&
 bool OllamaActions_IsKnownVerb(std::string const& verb);
 
 // Validates the request on the world thread and queues the action. Returns true when it was queued; otherwise
-// `reason` says why not. A tag only counts for a verb in `offeredVerbs` (the menu the prompt carried).
+// `reason` says why not. A tag only counts for what is in `offer` (the menu the prompt carried).
 // `fromCommand` marks the .ollama action test path: it skips the menu rules and runs even with Actions.Enable off.
 bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verb, std::string const& arg,
-                           uint32_t offeredVerbs, bool fromCommand, std::string& reason);
+                           OllamaActionOffer const& offer, bool fromCommand, std::string& reason);
 
 // World tick: advances every queued action. Runs even with OllamaChat.Enable off, so a queued action or an open
 // trade window always finishes.
 void OllamaActions_Update(uint32_t diff);
 
-// True while a bot clicks an object for an action, so the click is not also taken as something to chat about.
+// True while a bot clicks an object for an action, so the click is not also taken as something to chat about. A plain
+// flag: the object hook that asks may run on a map thread, while the world thread waits (MapUpdate.Threads = 1).
 bool OllamaActions_IsClicking();
 
 // Rebuilds the spell and item tables on the next use (after a config reload).

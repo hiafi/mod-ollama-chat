@@ -85,10 +85,10 @@ struct OllamaChatRequest
     std::string botName;
     std::string originMessage;    // the message being replied to, if any
 
-    // OllamaChat.Actions: the verbs on the action menu the prompt carried (a bit mask; 0 = no menu). With a menu the
-    // worker takes [do:...] tags out of the reply, and delivery acts only on a verb in this mask. The line said when
+    // OllamaChat.Actions: what the action menu in the prompt offered (no verbs = no menu). With a menu the worker
+    // takes [do:...] tags out of the reply, and delivery acts only on what was offered. The line said when
     // the reply was only a tag is copied here on the world thread (a worker must not read config).
-    uint32_t    actionsOffered = 0;
+    OllamaActionOffer actionsOffered;
     std::string actionSilentLine;
 
     // Post-delivery behaviour.

@@ -137,10 +137,10 @@ namespace
         // only the answer may act. ProcessLlmResponse would strip them, but only after the tag is taken.
         std::string actionVerb;
         std::string actionArg;
-        if (task.request.actionsOffered)
+        if (task.request.actionsOffered.verbs)
             raw = StripThinkTags(raw);
 
-        if (task.request.actionsOffered && OllamaActions_ExtractTag(raw, actionVerb, actionArg) &&
+        if (task.request.actionsOffered.verbs && OllamaActions_ExtractTag(raw, actionVerb, actionArg) &&
             !OllamaActions_IsKnownVerb(actionVerb))
         {
             LOG_DEBUG("module.ollamachat", "[Ollama Chat] Bot {} tagged an unknown action '{}'; dropped.",

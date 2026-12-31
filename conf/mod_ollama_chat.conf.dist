@@ -773,9 +773,10 @@ OllamaChat.Actions.PromptTemplate = " You can do these things for {player_name} 
 #                    Ritual of Summoning; see Actions.Summon*)
 #                    Text.Summon is listed once per group member who can be summoned, as [do:summon <name>], and
 #                    names them with {target_name}. Text.SummonSelf replaces it when that member is the one asking.
-#                    Text.SummonNone is not a menu entry: it is a sentence added to the prompt of a bot that knows
-#                    Ritual of Summoning when summon is not on its menu (nobody to summon, no helpers, on cooldown),
-#                    so it does not claim that it cannot summon at all. Empty: nothing is added.
+#                    Text.SummonNone is not a menu entry: when a line asks for a summon (Actions.Keywords.Summon)
+#                    and a bot that knows Ritual of Summoning has no summon on its menu (nobody to summon, no
+#                    helpers, on cooldown), this sentence is added to its prompt, so it does not claim that it
+#                    cannot summon at all. Empty: nothing is added.
 OllamaChat.Actions.Text.Water = "conjure water and trade it to them"
 OllamaChat.Actions.Text.Food = "conjure food and trade it to them"
 OllamaChat.Actions.Text.Healthstone = "make a healthstone and trade it to them"
@@ -783,7 +784,7 @@ OllamaChat.Actions.Text.Soulstone = "put a soulstone on them"
 OllamaChat.Actions.Text.Buff = "cast {spell_name} on them"
 OllamaChat.Actions.Text.Summon = "summon {target_name} here"
 OllamaChat.Actions.Text.SummonSelf = "summon you here"
-OllamaChat.Actions.Text.SummonNone = "You know Ritual of Summoning, but there is nobody you can summon right now."
+OllamaChat.Actions.Text.SummonNone = "You know Ritual of Summoning, but cannot summon anyone right now."
 
 # OllamaChat.Actions.SilentLine
 #     Description: What the bot says when its reply was only the tag. Empty: it acts without a word.
@@ -828,7 +829,8 @@ OllamaChat.Actions.WalkRange = 40
 # OllamaChat.Actions.Keywords.*
 #     Description: Words (comma-separated, any case, a plural s also matches) that make a party or raid line a request
 #                  for that action. When such a line names no bot, the bot picked to answer is one whose menu offers
-#                  the action, if any bot's does; otherwise the usual pick. Empty: that action does not steer the pick.
+#                  the action, if any bot's does; otherwise the usual pick. Empty: that action does not steer the pick
+#                  (and, for Summon, Actions.Text.SummonNone is never added).
 #                  The pick only runs when a bot may answer at all: with the reply chance for that channel and
 #                  DirectAddressReplyChance both 0, nobody does.
 #     Default:     see below
@@ -849,7 +851,8 @@ OllamaChat.Actions.Keywords.Summon = "summon,summ,sum me,port me"
 #                    the stone, and one helper clicks the portal that opens.
 #                  - Anywhere else, a warlock casts Ritual of Summoning and two helpers click its portal. That leaves
 #                    a summoning portal, which is then used like a meeting stone.
-#                  The player gets the summon request, and accepting it is up to them. A bot accepts at once.
+#                  The player gets the summon request, and accepting it is up to them. A bot accepts at once, so a
+#                  bot that is with the asker is never summoned to a bot that is not.
 #     Default:     100
 OllamaChat.Actions.SummonDistance = 100
 

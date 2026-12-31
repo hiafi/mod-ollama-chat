@@ -827,7 +827,7 @@ void LoadOllamaChatConfig()
     g_ActionsTextSummonSelf           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonSelf",
         "summon you here");
     g_ActionsTextSummonNone           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonNone",
-        "You know Ritual of Summoning, but there is nobody you can summon right now.");
+        "You know Ritual of Summoning, but cannot summon anyone right now.");
     g_ActionsSummonLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonLine",
         "summon's up for {target_name}");
     g_ActionsSummonDistance           = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonDistance", 100.0f);

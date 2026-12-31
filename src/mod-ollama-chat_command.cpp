@@ -607,7 +607,7 @@ bool OllamaChatConfigCommand::HandleOllamaActionCommand(ChatHandler* handler, st
     }
 
     std::string reason;
-    if (OllamaActions_Request(bot, asker, verb, arg, 0, true, reason))
+    if (OllamaActions_Request(bot, asker, verb, arg, {}, true, reason))
         handler->PSendSysMessage("OllamaChat: {} queued '{}' for {}. `.ollama status` shows how it ends.",
                                  bot->GetName(), verb, asker->GetName());
     else
