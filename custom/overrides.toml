@@ -218,6 +218,9 @@ anything else, and use at most one.
 # One bot asks something after 5 to 8 minutes of silence in a group (10 to 15 in General and guild), and a little after
 # entering a dungeon.
 "OllamaChat.Opener.Enable" = 1
+# "hi all" or "rdy" after zoning in is not a conversation yet: the first opener still comes.
+"OllamaChat.Opener.Greetings" = "hi,hiya,hey,heya,hello,helo,yo,sup,wassup,howdy,hola,greetings,morning,evening,gm,o/,\\o,o7,rdy,ready,r"
+"OllamaChat.Opener.GreetingFillers" = "all,guys,everyone,everybody,team,folks,ppl,people,peeps,yall,y'all,there,again,mates,good,im,i'm,to,go"
 # Fights get one reaction when they are over; before, a death in combat was dropped and any green item got a comment.
 "OllamaChat.Reaction.Enable" = 1
 # The bot remembers its own guild and General lines too.
