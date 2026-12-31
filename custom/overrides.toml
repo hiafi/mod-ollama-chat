@@ -179,7 +179,7 @@ of guessing): {rag_info}
 "OllamaChat.Party.TankPickWeight" = 2
 # Not named, but this bot already answered the speaker here a moment ago: tell the model the line is a follow-up, so it
 # answers instead of treating it as chatter for someone else.
-"OllamaChat.Addressed.Conversation" = "You are already talking with them."
+"OllamaChat.Addressed.Conversation" = "You are already talking with them; let it end when there is nothing left to say."
 # One bare word such as mana is a callout, not a question; do not look it up (it retrieved the quest Mana Surges).
 "OllamaChat.RAGMinQueryWords" = 2
 
@@ -208,3 +208,32 @@ anything else, and use at most one.
 "OllamaChat.LengthHint.Enable" = 1
 # The bot stays quiet instead of typing its reasoning (2026-12-20, "Leetpriest wants water, so I should just ...").
 "OllamaChat.RejectReasoning" = 1
+
+# ---------------------------------------------------------------------------------------------------
+# O2 openers and reactions (.agents/plans/organic-bot-chat). Ambient bot lines were random one-liners nobody could answer,
+# and a bot did not know what it had said when a player answered it. Needs the O2 worldserver build
+# (src/mod-ollama-chat_rooms.cpp). The paces and chances are the .dist defaults, which are the plan's numbers.
+# ---------------------------------------------------------------------------------------------------
+
+# One bot asks something after 5 to 8 minutes of silence in a group (10 to 15 in General and guild), and a little after
+# entering a dungeon.
+"OllamaChat.Opener.Enable" = 1
+# Fights get one reaction when they are over; before, a death in combat was dropped and any green item got a comment.
+"OllamaChat.Reaction.Enable" = 1
+# The bot remembers its own guild and General lines too.
+"OllamaChat.RoomLines.Remember" = 1
+# The random one-liners, in party, say, guild and General; openers take their place.
+"OllamaChat.EnableRandomChatter" = 0
+# No unprompted say lines: a bot that is in no group with the player keeps its event comments to itself.
+"OllamaChat.EventChatterSay" = 0
+"OllamaChat.Opener.PromptTemplate" = """
+You are {bot_name}, a level {bot_level} {bot_race} {bot_class} ({bot_role}, {bot_faction}) in {bot_area}, {bot_zone}.
+How you type: {bot_personality} It has been quiet and you start a conversation {chat_channel}. {opener} Ask it in your own
+words, as one plain question someone can answer; no greeting, no reason why you ask.
+"""
+"OllamaChat.Reaction.PromptTemplate" = """
+You are {bot_name}, a level {bot_level} {bot_race} {bot_class} ({bot_role}) in {bot_area}. How you type:
+{bot_personality} Just now {event}.{also}{said} Type your reaction {chat_channel}, the way players do in the moment, such
+as rip, gz, nice or ouch, and only what fits.
+"""
+"OllamaChat.ChatHistoryOpenerTemplate" = " [you, to everyone: {bot_reply}]"

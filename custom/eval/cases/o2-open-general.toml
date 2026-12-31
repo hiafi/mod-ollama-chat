@@ -1,0 +1,29 @@
+id = "o2-open-general"
+path = "opener"
+notes = "O2. General chat. Good: one question that can be answered. Bad: a comment nobody can answer."
+channel = "channel"
+channel_name = "General - Westfall"
+
+[bot]
+name = "Corwen"
+level = 24
+class = "paladin"
+race = "Human"
+gender = "Male"
+role = "retribution paladin"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "Sentinel Hill"
+zone = "Westfall"
+map = "Eastern Kingdoms"
+personality = "TRADER"
+
+[opener]
+kind = "General"
+place = "Westfall"
+
+[random]
+env_template = "OllamaChat.EnvCommentZoneLandmark"
+env_vars = { area_name = "Sentinel Hill", zone_name = "Westfall" }

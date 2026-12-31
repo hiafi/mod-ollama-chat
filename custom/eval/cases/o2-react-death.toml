@@ -1,0 +1,41 @@
+id = "o2-react-death"
+path = "reaction"
+notes = "O2. Good: a word or a few (rip, gz, that was close). Bad: a speech."
+channel = "party"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "QUIET_HEALER"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0
+
+[reaction]
+event = "Garn died"
+
+[event]
+actor_name = "Garn"
+kind = "died"
+event_detail = ""

@@ -1,0 +1,37 @@
+id = "o2-answer-reaction"
+path = "reply"
+notes = "O2. The player answers a reaction. Good: lets it go in a few words. Bad: asking what is meant."
+message = "lol yeah my bad"
+channel = "party"
+addressed = "open"
+situation = "in Deadmines; between pulls; speaker Lilia: healer, 100% HP, 81% mana; you: tank, 100% HP; party: Garn (dps, 100% HP), Mira (dps, 96% HP, 70% mana)"
+answers = "ouch that one hurt"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "RAGER"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0

@@ -1,0 +1,37 @@
+id = "o2-answer-run"
+path = "reply"
+notes = "O2. The answer to an opener. Good: follows on from the bot's question. Bad: a new subject, asking the same again."
+message = "nah first time, bit nervous tbh"
+channel = "party"
+addressed = "open"
+situation = "in Deadmines; between pulls; speaker Lilia: healer, 100% HP, 81% mana; you: tank, 100% HP; party: Garn (dps, 100% HP), Mira (dps, 96% HP, 70% mana)"
+answers = "been in here before lilia?"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "MENTOR"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0

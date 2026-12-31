@@ -55,6 +55,39 @@ class SplitPersonalityTests(unittest.TestCase):
         self.assertEqual(render.build_personality_text(c, view(), 0, Personality("old"), "herb", 100), "old")
 
 
+class RoomLineTests(unittest.TestCase):
+    CASE = {"id": "r", "channel": "party", "bot": {"name": "Thorgrim", "level": 24, "class": "warrior"},
+            "player": {"name": "Lilia", "level": 24, "class": "priest"},
+            "opener": {"kind": "AskRun", "place": "Deadmines"},
+            "reaction": {"event": "the whole group wiped", "also": ["you got Smite's Mighty Hammer"]},
+            "random": {"environment_info": "OLD", "variation": ""},
+            "event": {"actor_name": "Garn", "kind": "died", "event_detail": ""}}
+
+    @staticmethod
+    def conf(on):
+        return cfg(Opener__Enable=on, Reaction__Enable=on, Opener__AskRun="Been to {place}, {player_name}?",
+                   Opener__PromptTemplate="{bot_name}: {opener}", Reaction__PromptTemplate="{event}.{also}{said}",
+                   Reaction__AlsoTemplate=" Also: {events}.", RandomChatterPromptTemplate="{environment_info}",
+                   EventChatterPromptTemplate="{actor_name} {event_type}", EventTypeDied="died", GestureChance="0",
+                   Addressed__AfterOpener="You asked: {bot_line}", LengthHint__Enable="0")
+
+    def test_opener_and_reaction(self):
+        got = [render.render_case(self.conf("1"), {**self.CASE, "path": p}, {}, None, 0).prompt
+               for p in ("opener", "reaction")]
+        self.assertEqual(got, ["Thorgrim: Been to Deadmines, Lilia?",
+                               "the whole group wiped. Also: you got Smite's Mighty Hammer."])
+
+    def test_off_renders_what_the_module_says_today(self):
+        got = [render.render_case(self.conf("0"), {**self.CASE, "path": p}, {}, None, 0).prompt
+               for p in ("opener", "reaction")]
+        self.assertEqual(got, ["OLD", "Garn died"])
+
+    def test_answered_line(self):
+        case = {"answers": "been here before?", "addressed": "open"}
+        self.assertEqual(render.addressed_phrase(self.conf("1"), case, ""), "You asked: been here before?")
+        self.assertEqual(render.addressed_phrase(self.conf("0"), case, ""), "It was not aimed at anyone in particular.")
+
+
 class ReasoningTests(unittest.TestCase):
     DROP = [
         ("Leetpriest wants water, so I should just acknowledge it in a friendly flirty way. Fyrerai is a bit "
@@ -62,6 +95,7 @@ class ReasoningTests(unittest.TestCase):
         "Fyrerai would keep it short here. sure thing",
         "Leetpriest is asking where the inn is, so I'd say no idea",
         "This is a status callout, no need for much. k",
+        "this place is a maze Wait, that breaks the rule about not opening with lol. Corrected: this place is a maze",
         "Leetpriest said lol and there is nothing much to add here really so ok",
     ]
     KEEP = [

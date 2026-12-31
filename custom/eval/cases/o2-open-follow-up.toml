@@ -1,0 +1,42 @@
+id = "o2-open-follow-up"
+path = "opener"
+notes = "O2. Comes back to what the player said. Good: one question that can be answered. Bad: a comment nobody can answer."
+channel = "party"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "HYPE_MAN"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0
+
+[opener]
+kind = "FollowUp"
+player_message = "i need two more levels for my mount"
+place = "Deadmines"
+
+[random]
+env_template = "OllamaChat.EnvCommentDungeon"
+env_vars = { dungeon_name = "Deadmines" }

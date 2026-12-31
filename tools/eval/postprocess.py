@@ -443,12 +443,13 @@ _REASON_META = (
     "reply as a", "should respond with", "should reply with", "should answer with", "should respond in",
     "should reply in", "a natural response", "a natural reply", "a short reply", "a short response",
     "my personality", "the personality", "chat line", "status callout", "the user", "the speaker", "needs no reply",
-    "needs no response", "the player wants", "the player is asking",
-    "the player asked", "the player says", "the player said", "length hint", "one thought per line",
+    "needs no response", "the player wants", "the player is asking", "the player asked", "the player says",
+    "the player said", "length hint", "one thought per line", "the rule about", "breaks the rule", "reads oddly",
+    "let me rephrase", "shorter version", "corrected version",
 )
 _REASON_SELF = (
     "is", "was", "has", "would", "wants", "should", "could", "might", "isnt", "doesnt", "needs", "likes", "knows",
-    "just said", "asked", "said",
+    "just said", "asked", "said", "says",
 )
 _REASON_NARRATED = (
     "is asking", "is saying", "is telling", "is greeting", "is thanking", "is joking", "is just", "just said",

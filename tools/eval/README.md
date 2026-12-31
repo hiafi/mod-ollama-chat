@@ -23,7 +23,7 @@ One `*.toml` per situation in `--cases`. `tools/eval/cases-example/` has four.
 
 ```toml
 id = "reply-lead-the-way"       # unique
-path = "reply"                  # reply | random | event
+path = "reply"                  # reply | random | event | opener | reaction
 notes = "free text, shown in the report"
 message = "whats the command to have you lead the way?"          # reply only
 history = [ { player = "...", bot = "..." } ]                    # reply only, optional
@@ -36,6 +36,8 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
 [player]   # reply only: name, level, class, race, gender, role, faction, guild, group_status, gold, distance
 [event]    # event only: actor_name, kind, event_detail
 [random]   # random only: environment_info (text), or env_template + env_vars; optional variation
+[opener]   # opener only: kind, place, quest_name, event_text, player_message
+[reaction] # reaction only: event, also = [...], and for the bot that joins in: speaker_name, line
 ```
 
 * `channel`, `addressed` and `situation` fill `{chat_channel}`, `{addressed}` and `{situation}` the way
@@ -77,6 +79,13 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
   `guild_leave`, `guild_promotion`, `guild_demotion`, `guild_achievement`, `guild_level_up`,
   `guild_dungeon_complete` (the `GuildEventType*` keys). Aliases: `loot` = `got_item`, `level_up` =
   `leveled_up`, `quest` = `completed_quest`, `pvp_kill` = `defeated_player`, `death` = `died`.
+* `path = "opener"`: `kind` names an `Opener.*` list (`AskPlayer`, `AskRun`, `General`, ...); one entry is picked and
+  filled from the bot, the optional `[player]` and the other `[opener]` fields. `path = "reaction"`: `event` and `also`
+  are written as `EventText` in `src/mod-ollama-chat_rooms.cpp` writes them ("Garn died", "you got Smite's Mighty
+  Hammer"). When the config has `Opener.Enable` or `Reaction.Enable` off, the case renders its `[random]` or `[event]`
+  table instead, so a baseline without the feature shows what the module says today.
+* `answers = "..."` (reply): what the bot had said to the room and this message answers. It fills
+  `Addressed.AfterOpener` when the config remembers such lines, and is ignored when it does not.
 * Optional per-case blocks, standing in for state the C++ reads from the game: `snapshot` (text, required when
   `EnableChatBotSnapshotTemplate = 1`), `memories = [{ text, importance }]`, `relationships = [{ name, description }]`,
   `sentiment` (float), `roleplay_voice` (text, required when `Roleplay.Enable = 1`).
@@ -130,6 +139,7 @@ A table without `prompt` or `style`, with an unknown field, or with a non-string
 | random-chatter prompt, variations | `BuildRandomChatterPrompt` in `src/mod-ollama-chat_random.cpp` |
 | topic text (`EnvComment*`) | `LoadEnvCommentVector` in `config.cpp`, the gatherers in `src/mod-ollama-chat_topics.cpp` |
 | event prompt | `OllamaBotEventChatter::BuildPrompt` in `src/mod-ollama-chat_events.cpp` |
+| openers and reactions | `AskOpener`, `AskReaction`, `AddTopic`, `EventText` in `src/mod-ollama-chat_rooms.cpp`; when they fire is not modeled |
 | memory and relationship blocks | `Memory_BuildPromptSection` |
 | gesture hint | `Expression_BuildGesturePrompt` |
 | personality text | `BuildPersonalityText` in `src/mod-ollama-chat_personality.cpp` |

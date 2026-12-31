@@ -1,0 +1,42 @@
+id = "o2-open-quest"
+path = "opener"
+notes = "O2. A quest the player has open here. Good: one question that can be answered. Bad: a comment nobody can answer."
+channel = "party"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "TRICKSTER"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0
+
+[opener]
+kind = "AskQuest"
+quest_name = "Red Silk Bandanas"
+place = "Deadmines"
+
+[random]
+env_template = "OllamaChat.EnvCommentDungeon"
+env_vars = { dungeon_name = "Deadmines" }

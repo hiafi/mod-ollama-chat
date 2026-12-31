@@ -9,6 +9,7 @@ Mirrors, function by function:
            the topic text (``Topics_Pick``)  (src/mod-ollama-chat_topics.cpp)
 * the personality text (``BuildPersonalityText``, src/mod-ollama-chat_personality.cpp) and the length hint
   (``BuildLengthHint``, src/mod-ollama-chat_style.cpp)
+* opener, reaction - ``AskOpener`` and ``AskReaction`` (src/mod-ollama-chat_rooms.cpp)
 * event  - ``OllamaBotEventChatter::BuildPrompt`` (src/mod-ollama-chat_events.cpp)
 
 Anything the C++ reads from a live ``Player`` comes from the case file instead.
@@ -535,7 +536,17 @@ def chat_channel_phrase(cfg: Config, case: Mapping[str, Any], where: str) -> str
 ADDRESSED_STATES = ("named", "conversation", "open")
 
 
+def answered_line(cfg: Config, case: Mapping[str, Any]) -> str:
+    """The line the bot had said to the room and the message answers (``answers``), if the module would remember it."""
+    line = case.get("answers", "")
+    remembers = any(cfg.boolean(k, False) for k in ("RoomLines.Remember", "Opener.Enable", "Reaction.Enable"))
+    return line if remembers else ""
+
+
 def addressed_phrase(cfg: Config, case: Mapping[str, Any], where: str) -> str:
+    answered = answered_line(cfg, case)
+    if answered and cfg.text("Addressed.AfterOpener", ""):
+        return safe_format(cfg.text("Addressed.AfterOpener"), {"bot_line": answered}, f"{where} Addressed.AfterOpener")
     state = case.get("addressed", "open")
     if state not in ADDRESSED_STATES:
         raise CaseError(f"{where}: addressed must be one of {', '.join(ADDRESSED_STATES)} (got {state!r})")
@@ -585,6 +596,11 @@ def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
         chat_history = safe_format(cfg.text("ChatHistoryHeaderTemplate"), {"player_name": player_name},
                                    f"{where} ChatHistoryHeaderTemplate")
         for h in history:
+            if h.get("player") == "" and cfg.text("ChatHistoryOpenerTemplate", ""):
+                chat_history += safe_format(cfg.text("ChatHistoryOpenerTemplate"),
+                                            {"player_name": player_name, "bot_reply": h.get("bot", MISSING)},
+                                            f"{where} ChatHistoryOpenerTemplate")
+                continue
             chat_history += safe_format(
                 cfg.text("ChatHistoryLineTemplate"),
                 {"player_name": player_name, "player_message": h.get("player", MISSING),
@@ -796,6 +812,70 @@ def render_event(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
                     FORMAT_ERROR in prompt)
 
 
+OPENER_KINDS = ("AskPlayer", "AskRun", "AskWorld", "AskQuest", "AskRecent", "FollowUp", "General", "GeneralQuest",
+                "Guild", "GuildNews")
+
+
+def render_opener(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
+                  rag: RagSystem | None, sample: int) -> Rendered:
+    """A config without openers says what it says today: the case's [random] line."""
+    if not cfg.boolean("Opener.Enable", False):
+        return render_random(cfg, view, personalities, rag, sample)
+    where = f"case '{view.id}'"
+    bot = view.section("bot")
+    spec = view.section("opener")
+    kind = spec.get("kind")
+    if kind not in OPENER_KINDS:
+        raise CaseError(f"{where}: [opener] kind must be one of {', '.join(OPENER_KINDS)} (got {kind!r})")
+    entries = cfg.env_list("Opener." + kind)
+    if not entries:
+        raise CaseError(f"{where}: Opener.{kind} is empty")
+    entry = entries[rng_for(view.seed, sample, "opener").randrange(len(entries))]
+    player = view.case.get("player") or {}
+    topic = safe_format(entry, {
+        "bot_level": bot.get("level", MISSING), "bot_class": bot.get("class", MISSING),
+        "bot_role": bot.get("role", MISSING), "player_name": player.get("name", "the others"),
+        "player_level": player.get("level", bot.get("level")), "player_class": player.get("class", "player"),
+        "player_role": player.get("role", "player"),
+        **{k: spec.get(k, MISSING) for k in ("place", "quest_name", "event_text", "player_message")},
+    }, f"{where} Opener.{kind}")
+    args = _bot_args(view, personality_for(cfg, view, personalities, sample, topic,
+                                           cfg.integer("Opener.InterestChance", 50)))
+    args.update({"chat_channel": chat_channel_phrase(cfg, view.case, where), "opener": topic,
+                 "situation": situation_text(cfg, view.case, where)})
+    prompt = safe_format(cfg.text("Opener.PromptTemplate"), args, f"{where} Opener.PromptTemplate")
+    prompt += build_memory_section(cfg, view, about_name=player.get("name"))
+    prompt += build_roleplay_voice(cfg, view)
+    prompt += build_length_hint(cfg, view, sample, "Opener")
+    return Rendered(prompt, cfg.text("SystemPrompt", ""), "opener", [], f"{_summary(view)}; opener: {topic}",
+                    FORMAT_ERROR in prompt)
+
+
+def render_reaction(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
+                    rag: RagSystem | None, sample: int) -> Rendered:
+    """A config without held reactions says what it says today: the case's [event] line."""
+    if not cfg.boolean("Reaction.Enable", False):
+        return render_event(cfg, view, personalities, rag, sample)
+    where = f"case '{view.id}'"
+    spec = view.section("reaction")
+    event = spec.get("event")
+    if not isinstance(event, str) or not event:
+        raise CaseError(f"{where}: [reaction] needs an 'event' (as EventText in rooms.cpp writes it)")
+    others = ", ".join(spec.get("also") or [])
+    also = safe_format(cfg.text("Reaction.AlsoTemplate", ""), {"events": others}, where) if others else ""
+    said = safe_format(cfg.text("Reaction.SecondTemplate", ""), {"speaker_name": spec.get("speaker_name", MISSING),
+                                                                 "line": spec["line"]}, where) if "line" in spec else ""
+    args = _bot_args(view, personality_for(cfg, view, personalities, sample, event + others))
+    args.update({"chat_channel": chat_channel_phrase(cfg, view.case, where), "event": event, "also": also, "said": said,
+                 "situation": situation_text(cfg, view.case, where)})
+    prompt = safe_format(cfg.text("Reaction.PromptTemplate"), args, f"{where} Reaction.PromptTemplate")
+    prompt += build_roleplay_voice(cfg, view)
+    prompt += build_gesture_prompt(cfg, rng_for(view.seed, sample, "gesture"))
+    prompt += build_length_hint(cfg, view, sample, "Reaction")
+    return Rendered(prompt, cfg.text("SystemPrompt", ""), "reaction", [],
+                    f"{_summary(view)}; just now {event}{'; ' + others if others else ''}", FORMAT_ERROR in prompt)
+
+
 def render_case(cfg: Config, case: Mapping[str, Any], personalities: Mapping[str, Any],
                 rag: RagSystem | None, sample: int) -> Rendered:
     cid = case.get("id")
@@ -809,7 +889,11 @@ def render_case(cfg: Config, case: Mapping[str, Any], personalities: Mapping[str
         return render_random(cfg, view, personalities, rag, sample)
     if path == "event":
         return render_event(cfg, view, personalities, rag, sample)
-    raise CaseError(f"case '{cid}': path must be reply, random or event (got {path!r})")
+    if path == "opener":
+        return render_opener(cfg, view, personalities, rag, sample)
+    if path == "reaction":
+        return render_reaction(cfg, view, personalities, rag, sample)
+    raise CaseError(f"case '{cid}': path must be reply, random, event, opener or reaction (got {path!r})")
 
 
 def load_rag(cfg: Config, rag_dir: Path | None, module_root: Path) -> RagSystem | None:

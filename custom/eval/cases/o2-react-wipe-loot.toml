@@ -1,0 +1,42 @@
+id = "o2-react-wipe-loot"
+path = "reaction"
+notes = "O2. A wipe right after loot: about the wipe. Good: a word or a few (rip, gz, that was close). Bad: a speech."
+channel = "party"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "RAGER"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0
+
+[reaction]
+event = "the whole group wiped"
+also = ["Garn got Cruel Barb, an upgrade"]
+
+[event]
+actor_name = "Garn"
+kind = "died"
+event_detail = ""
