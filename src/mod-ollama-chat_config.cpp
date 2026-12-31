@@ -351,11 +351,57 @@ std::string g_ActionsTextSummon;
 std::string g_ActionsTextSummonSelf;
 std::string g_ActionsTextSummonNone;
 std::string g_ActionsSummonLine;
+std::string g_ActionsSummonClickLine;
 float       g_ActionsSummonDistance         = 100.0f;
 float       g_ActionsSummonHelperRange      = 30.0f;
 float       g_ActionsSummonStoneRange       = 40.0f;
 bool        g_ActionsSummonPreferStone      = true;
 uint32_t    g_ActionsSummonCooldownSeconds  = 30;
+std::array<std::string, static_cast<std::size_t>(OllamaSummonWhy::Count)> g_ActionsSummonWhy;
+
+namespace
+{
+    struct SummonWhyEntry
+    {
+        char const* name;
+        char const* text;
+    };
+
+    // In the order of OllamaSummonWhy.
+    constexpr std::array<SummonWhyEntry, static_cast<std::size_t>(OllamaSummonWhy::Count)> kSummonWhy =
+    {{
+        { "None", "" },
+        { "Cooldown", "you did a summon only a moment ago" },
+        { "Busy", "you are busy with something else for the group" },
+        { "Combat", "you are in combat" },
+        { "Dead", "you are dead" },
+        { "Travel", "you are traveling yourself" },
+        { "Place", "nobody can be summoned into a battleground or arena" },
+        { "NoWay", "you know no summoning spell and there is no meeting stone near you" },
+        { "StoneLevel", "the level is too low for the meeting stone here" },
+        { "StoneHelper", "nobody is free near the meeting stone to click the portal" },
+        { "RitualCooldown", "your Ritual of Summoning is still on cooldown" },
+        { "RitualCost", "you do not have the mana for Ritual of Summoning" },
+        { "RitualHelpers", "the ritual takes two others who are free and next to you" },
+        { "NobodyFar", "everyone in the group is already close by" },
+        { "TargetSelf", "you cannot summon yourself" },
+        { "TargetOffline", "{target_name} is offline" },
+        { "TargetLoading", "{target_name} is on a loading screen" },
+        { "TargetNotInGroup", "{target_name} is not in the group" },
+        { "TargetDead", "{target_name} is dead" },
+        { "TargetCombat", "{target_name} is in combat" },
+        { "TargetFlight", "{target_name} is on a flight" },
+        { "TargetPending", "{target_name} already has a summon waiting" },
+        { "TargetNear", "{target_name} is already close by" },
+        { "TargetWithAsker", "{target_name} is already with {player_name}" },
+        { "TargetInstance", "{target_name} is not allowed into this instance" }
+    }};
+}
+
+char const* OllamaSummonWhyName(OllamaSummonWhy why)
+{
+    return kSummonWhy[static_cast<std::size_t>(why)].name;
+}
 
 // --------------------------------------------
 // Personality and Prompt Data
@@ -827,9 +873,15 @@ void LoadOllamaChatConfig()
     g_ActionsTextSummonSelf           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonSelf",
         "summon you here");
     g_ActionsTextSummonNone           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonNone",
-        "You know Ritual of Summoning, but cannot summon anyone right now.");
+        "You cannot do the summon they are asking for right now, because {reason}.");
     g_ActionsSummonLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonLine",
         "summon's up for {target_name}");
+    g_ActionsSummonClickLine          = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonClickLine",
+        "{player_name} can you click the portal");
+    for (std::size_t i = 1; i < kSummonWhy.size(); ++i)
+        g_ActionsSummonWhy[i] = sConfigMgr->GetOption<std::string>(
+            std::string("OllamaChat.Actions.SummonWhy.") + kSummonWhy[i].name, kSummonWhy[i].text);
+
     g_ActionsSummonDistance           = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonDistance", 100.0f);
     g_ActionsSummonHelperRange        = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonHelperRange", 30.0f);
     g_ActionsSummonStoneRange         = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonStoneRange", 40.0f);
