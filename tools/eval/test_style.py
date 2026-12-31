@@ -101,6 +101,7 @@ class ReasoningTests(unittest.TestCase):
     KEEP = [
         "Leetpriest is low, heal him", "np Leetpriest", "gz Leetpriest", "i should probably drink", "so i just died lol",
         "Leetpriest needs mana, hold up", "something like that yeah", "Leetpriest said wait",
+        "whats the rule about need rolls here", "Leetpriest wants to go left, makes sense to me",
         "i need a reply from the ah guy first", "that sword fits you", "who asked",
     ]
 

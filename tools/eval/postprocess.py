@@ -444,7 +444,7 @@ _REASON_META = (
     "should reply in", "a natural response", "a natural reply", "a short reply", "a short response",
     "my personality", "the personality", "chat line", "status callout", "the user", "the speaker", "needs no reply",
     "needs no response", "the player wants", "the player is asking", "the player asked", "the player says",
-    "the player said", "length hint", "one thought per line", "the rule about", "breaks the rule", "reads oddly",
+    "the player said", "length hint", "one thought per line", "breaks the rule", "reads oddly",
     "let me rephrase", "shorter version", "corrected version",
 )
 _REASON_SELF = (
@@ -459,7 +459,7 @@ _REASON_DESCRIBED = (
     "is", "wants", "needs", "seems", "has", "mentioned", "typed", "thanked",
 )
 _REASON_PLAN = (
-    "i should", "so id", "i can just", "fits", "would fit", "would work", "makes sense to", "i need to say",
+    "i should", "so id", "i can just", "fits", "would fit", "would work", "makes sense to just", "i need to say",
     "something like",
 )
 
