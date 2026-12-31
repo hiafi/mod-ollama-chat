@@ -348,9 +348,13 @@ std::string g_ActionsKeywordsSoulstone;
 std::string g_ActionsKeywordsBuff;
 std::string g_ActionsKeywordsSummon;
 std::string g_ActionsTextSummon;
+std::string g_ActionsTextSummonSelf;
+std::string g_ActionsTextSummonNone;
 std::string g_ActionsSummonLine;
 float       g_ActionsSummonDistance         = 100.0f;
 float       g_ActionsSummonHelperRange      = 30.0f;
+float       g_ActionsSummonStoneRange       = 40.0f;
+bool        g_ActionsSummonPreferStone      = true;
 uint32_t    g_ActionsSummonCooldownSeconds  = 30;
 
 // --------------------------------------------
@@ -820,10 +824,16 @@ void LoadOllamaChatConfig()
         "summon,summ,sum me,port me");
     g_ActionsTextSummon               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Summon",
         "summon {target_name} here");
+    g_ActionsTextSummonSelf           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonSelf",
+        "summon you here");
+    g_ActionsTextSummonNone           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonNone",
+        "You know Ritual of Summoning, but there is nobody you can summon right now.");
     g_ActionsSummonLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonLine",
         "summon's up for {target_name}");
     g_ActionsSummonDistance           = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonDistance", 100.0f);
     g_ActionsSummonHelperRange        = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonHelperRange", 30.0f);
+    g_ActionsSummonStoneRange         = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonStoneRange", 40.0f);
+    g_ActionsSummonPreferStone        = sConfigMgr->GetOption<bool>("OllamaChat.Actions.SummonPreferStone", true);
     g_ActionsSummonCooldownSeconds    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.SummonCooldownSeconds",
         30);
     OllamaActions_InvalidateCache();

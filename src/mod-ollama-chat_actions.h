@@ -18,15 +18,17 @@ class Player;
 // [do:water], the worker strips every tag from the text, and delivery hands the tag to OllamaActions_Request, which
 // re-validates everything on the world thread and queues the action. OllamaActions_Update drives each queued action
 // through a small state machine (cast, open a trade, put the item in, accept) with a timeout on every step.
-// [do:summon <name>] runs Ritual of Summoning with two helper bots reserved in the same entry.
+// [do:summon <name>] uses a meeting stone nearby, or runs Ritual of Summoning, with helper bots reserved in the same
+// entry; when the one summoned is a bot, the action accepts the summon for it.
 //
 // Everything here except OllamaActions_ExtractTag and OllamaActions_IsKnownVerb is WORLD THREAD ONLY.
 // --------------------------------------------------------------------------
 
 // The action menu for the reply prompt, or "" when there is none: the feature is off, the speaker is a bot or not in
 // this bot's group, the channel is not party/raid/whisper, or the bot can do nothing for them right now. An empty
-// result leaves the prompt exactly as it was without the feature. `offeredVerbs`, when given, gets the verbs on the
-// menu as a bit mask (0 without a menu); pass it on to OllamaActions_Request.
+// result leaves the prompt exactly as it was without the feature. A bot that knows Ritual of Summoning but can summon
+// nobody now gets a line that says so (Actions.Text.SummonNone), with or without a menu. `offeredVerbs`, when given,
+// gets the verbs on the menu as a bit mask (0 without a menu); pass it on to OllamaActions_Request.
 std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source,
                                              uint32_t* offeredVerbs = nullptr);
 
@@ -54,6 +56,9 @@ bool OllamaActions_Request(Player* bot, Player* asker, std::string const& verb, 
 // World tick: advances every queued action. Runs even with OllamaChat.Enable off, so a queued action or an open
 // trade window always finishes.
 void OllamaActions_Update(uint32_t diff);
+
+// True while a bot clicks an object for an action, so the click is not also taken as something to chat about.
+bool OllamaActions_IsClicking();
 
 // Rebuilds the spell and item tables on the next use (after a config reload).
 void OllamaActions_InvalidateCache();

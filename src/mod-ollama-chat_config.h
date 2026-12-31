@@ -173,9 +173,13 @@ extern std::string g_ActionsKeywordsSoulstone;
 extern std::string g_ActionsKeywordsBuff;
 extern std::string g_ActionsKeywordsSummon;
 extern std::string g_ActionsTextSummon;          // {target_name}
+extern std::string g_ActionsTextSummonSelf;      // {target_name}: the asker is the one to summon
+extern std::string g_ActionsTextSummonNone;      // the bot knows the ritual but can summon nobody now
 extern std::string g_ActionsSummonLine;          // {target_name}
 extern float       g_ActionsSummonDistance;
 extern float       g_ActionsSummonHelperRange;
+extern float       g_ActionsSummonStoneRange;    // 0 = no meeting stones
+extern bool        g_ActionsSummonPreferStone;
 extern uint32_t    g_ActionsSummonCooldownSeconds;
 
 // --------------------------------------------
