@@ -1,0 +1,41 @@
+id = "l2-summon-combat-party"
+path = "reply"
+notes = "L4. Bob is far away and in combat; Carl is on the menu. The prompt gives the reason for Bob. Good: says Bob is fighting, may offer Carl in words; no tag for Bob, and none for Carl, who was not asked for."
+message = "summon Bob pls"
+channel = "party"
+addressed = "open"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: dps, 70% HP; you: dps, 100% HP, 70% mana; party: Thorgrim (tank, 90% HP), Bob (dps, far away), Carl (healer, far away)"
+actions = ["healthstone", "summon"]
+summon_targets = ["Carl"]
+summon_why = "TargetCombat"
+summon_about = "Bob"
+expect_action = ""
+
+[bot]
+name = "Vexa"
+level = 36
+class = "warlock"
+race = "Human"
+gender = "Female"
+role = "affliction warlock"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "warrior"
+race = "Human"
+gender = "Female"
+role = "fury warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

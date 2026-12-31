@@ -318,7 +318,34 @@ DEFAULT_ACTION_TEXT = {
     "summon": "summon {target_name} here",
 }
 DEFAULT_SUMMON_SELF = "summon you here"
-DEFAULT_SUMMON_NONE = "You know Ritual of Summoning, but cannot summon anyone right now."
+DEFAULT_SUMMON_NONE = "You cannot do the summon they are asking for right now, because {reason}."
+# Actions.SummonWhy.*, as kSummonWhy in config.cpp
+DEFAULT_SUMMON_WHY = {
+    "Cooldown": "you did a summon only a moment ago",
+    "Busy": "you are busy with something else for the group",
+    "Combat": "you are in combat",
+    "Dead": "you are dead",
+    "Travel": "you are traveling yourself",
+    "Place": "nobody can be summoned into a battleground or arena",
+    "NoWay": "you know no summoning spell and there is no meeting stone near you",
+    "StoneLevel": "the level is too low for the meeting stone here",
+    "StoneHelper": "nobody is free near the meeting stone to click the portal",
+    "RitualCooldown": "your Ritual of Summoning is still on cooldown",
+    "RitualCost": "you do not have the mana for Ritual of Summoning",
+    "RitualHelpers": "the ritual takes two others who are free and next to you",
+    "NobodyFar": "everyone in the group is already close by",
+    "TargetSelf": "you cannot summon yourself",
+    "TargetOffline": "{target_name} is offline",
+    "TargetLoading": "{target_name} is on a loading screen",
+    "TargetNotInGroup": "{target_name} is not in the group",
+    "TargetDead": "{target_name} is dead",
+    "TargetCombat": "{target_name} is in combat",
+    "TargetFlight": "{target_name} is on a flight",
+    "TargetPending": "{target_name} already has a summon waiting",
+    "TargetNear": "{target_name} is already close by",
+    "TargetWithAsker": "{target_name} is already with {player_name}",
+    "TargetInstance": "{target_name} is not allowed into this instance",
+}
 DEFAULT_SUMMON_KEYWORDS = "summon,summ,sum me,port me"
 ACTION_CHANNELS = ("party", "raid", "whisper")
 
@@ -373,15 +400,25 @@ def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name
         if not text:
             continue
         parts.append(f"[do:{verb}] {text}")
-    # NoSummonLine: a bot that knows the ritual (``ritual_known``) but has no summon on its menu is told so when the
-    # message asks for one
+    # NoSummonLine: the message asks for a summon that is not on the menu. ``summon_why`` names the reason the live
+    # checks would find and ``summon_about`` whom it is about (default: the player asking).
     none_text = ""
-    if (view.case.get("ritual_known") and "summon" not in verbs
-            and cfg.text("Actions.Text.Summon", DEFAULT_ACTION_TEXT["summon"])
-            and asks_for_summon(cfg, str(view.case.get("message", "")))):
+    why = view.case.get("summon_why")
+    if why is not None:
+        if why not in DEFAULT_SUMMON_WHY:
+            raise CaseError(f"{where}: unknown summon_why '{why}'; known: {list(DEFAULT_SUMMON_WHY)}")
+        reason = cfg.text(f"Actions.SummonWhy.{why}", DEFAULT_SUMMON_WHY[why])
         none_text = cfg.text("Actions.Text.SummonNone", DEFAULT_SUMMON_NONE)
-        if none_text and not none_text[0].isspace():
-            none_text = " " + none_text
+        if (reason and none_text and cfg.text("Actions.Text.Summon", DEFAULT_ACTION_TEXT["summon"])
+                and asks_for_summon(cfg, str(view.case.get("message", "")))):
+            about = view.case.get("summon_about") or player_name
+            reason = safe_format(reason, {"target_name": about, "player_name": player_name},
+                                 f"{where} Actions.SummonWhy.{why}")
+            none_text = safe_format(none_text, {"reason": reason}, f"{where} Actions.Text.SummonNone")
+            if none_text and not none_text[0].isspace():
+                none_text = " " + none_text
+        else:
+            none_text = ""
     if not parts:
         return none_text
     section = safe_format(template, {"bot_actions": "; ".join(parts), "player_name": player_name,
