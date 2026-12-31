@@ -52,8 +52,9 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
   (`water`, `food`, `healthstone`, `soulstone`, `buff`; class, spell, reagents, range and cooldowns are not
   re-checked here), `buff_spell` names the buff a `buff` entry casts, `summon_targets` lists the names a `summon` entry offers
   (one `[do:summon <name>]` each, at most four; the player's own name renders with `Actions.Text.SummonSelf`;
-  `expect_action = "summon Bob"` matches the name case-insensitively), `ritual_known = true` adds
-  `Actions.Text.SummonNone` when `summon` is not in `actions` and the message matches `Actions.Keywords.Summon`, and `same_group = false` marks a speaker outside
+  `expect_action = "summon Bob"` matches the name case-insensitively), `summon_why` (a key name of
+  `Actions.SummonWhy.*`, such as `"RitualCooldown"`) adds `Actions.Text.SummonNone` with that reason when the message
+  matches `Actions.Keywords.Summon`, with `summon_about` naming whom it is about (default: the player), and `same_group = false` marks a speaker outside
   the bot's group (no menu, as in the module). The menu is only built for `party`, `raid` and `whisper`.
   `expect_action` is the verb the reply should tag, `""` for no tag, or a list of acceptable answers
   (`["", "healthstone"]`); the report then shows each sample's tag and the hit rates. As in the module, think tags

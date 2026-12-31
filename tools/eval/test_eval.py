@@ -5,6 +5,7 @@ Expected values for the RAG and ProcessLlmResponse cases were worked out by hand
 """
 
 import math
+import re
 import sys
 import unittest
 import urllib.error
@@ -838,27 +839,44 @@ class RenderTests(unittest.TestCase):
         r = render.render_case(self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"}), case, {}, None, 0)
         self.assertEqual(r.prompt, "P. Menu: [do:summon Aveline] summon you here; [do:summon Bob] summon Bob here")
 
-    def test_ritual_without_a_target_says_so(self):
-        line = " You know Ritual of Summoning, but cannot summon anyone right now."
+    def test_impossible_summon_gives_the_reason(self):
+        line = " You cannot do the summon they are asking for right now, because "
         cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"})
         r = render.render_case(cfg, self.reply_case(message="Summon pls", channel="party", actions=[],
-                                                         ritual_known=True), {}, None, 0)
-        self.assertEqual(r.prompt, "P." + line)
+                                                    summon_why="NobodyFar"), {}, None, 0)
+        self.assertEqual(r.prompt, "P." + line + "everyone in the group is already close by.")
         self.assertFalse(r.actions_offered)
-        r = render.render_case(cfg, self.reply_case(message="port me?", channel="party", actions=["healthstone"],
-                                                    ritual_known=True), {}, None, 0)
-        self.assertEqual(r.prompt, "P. Menu: [do:healthstone] make a healthstone and trade it to them" + line)
+        # somebody else is on the menu, the one asked for is not
+        r = render.render_case(cfg, self.reply_case(message="summon Bob?", channel="party", actions=["summon"],
+                                                    summon_targets=["Carl"], summon_why="TargetCombat",
+                                                    summon_about="Bob"), {}, None, 0)
+        self.assertEqual(r.prompt, "P. Menu: [do:summon Carl] summon Carl here" + line + "Bob is in combat.")
         self.assertTrue(r.actions_offered)
-        # on the menu, switched off, not in the group, or not asked for: nothing extra
-        for extra, kw in [({}, {"actions": ["summon"], "summon_targets": ["Bob"]}),
-                          ({"Actions.Text.SummonNone": ""}, {}), ({"Actions.Text.Summon": ""}, {}),
-                          ({}, {"same_group": False}), ({"Actions.Keywords.Summon": ""}, {}),
-                          ({}, {"message": "nice pull, unsummoned"})]:
+        # switched off, not in the group, or not asked for: nothing extra
+        for extra, kw in [({"Actions.Text.SummonNone": ""}, {}), ({"Actions.Text.Summon": ""}, {}),
+                          ({"Actions.SummonWhy.NobodyFar": ""}, {}), ({}, {"same_group": False}),
+                          ({"Actions.Keywords.Summon": ""}, {}), ({}, {"message": "nice pull, unsummoned"})]:
             with self.subTest(extra=extra, kw=kw):
                 cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}", **extra})
                 case = self.reply_case(**{"message": "summon me", "channel": "party", "actions": ["water"],
-                                          "ritual_known": True, **kw})
-                self.assertNotIn("Ritual of Summoning", render.render_case(cfg, case, {}, None, 0).prompt)
+                                          "summon_why": "NobodyFar", **kw})
+                self.assertNotIn("because", render.render_case(cfg, case, {}, None, 0).prompt)
+        with self.assertRaises(render.CaseError):
+            render.render_case(cfg, self.reply_case(message="summon", channel="party", summon_why="Bored"), {}, None, 0)
+
+    def test_summon_reasons_match_the_module(self):
+        root = Path(render.__file__).resolve().parents[2]
+        dist = (root / "conf" / "mod_ollama_chat.conf.dist").read_text(encoding="utf-8")
+        found = dict(re.findall(r'^OllamaChat\.Actions\.SummonWhy\.(\w+) = "(.*)"$', dist, re.MULTILINE))
+        self.assertEqual(found, render.DEFAULT_SUMMON_WHY)
+        source = (root / "src" / "mod-ollama-chat_config.cpp").read_text(encoding="utf-8")
+        table = source.split("kSummonWhy =", 1)[1].split("}};", 1)[0]
+        entries = re.findall(r'\{ "(\w+)", "(.*)" \}', table)
+        self.assertEqual(entries[0], ("None", ""))
+        self.assertEqual(dict(entries[1:]), found)
+        header = (root / "src" / "mod-ollama-chat_config.h").read_text(encoding="utf-8")
+        enum = header.split("enum class OllamaSummonWhy", 1)[1].split("{", 1)[1].split("}", 1)[0]
+        self.assertEqual(re.findall(r"\w+", enum), [name for name, _ in entries] + ["Count"])
 
     def test_action_case_errors(self):
         with self.assertRaises(render.CaseError):

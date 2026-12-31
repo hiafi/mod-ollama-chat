@@ -18,8 +18,9 @@ class Player;
 // [do:water], the worker strips every tag from the text, and delivery hands the tag to OllamaActions_Request, which
 // re-validates everything on the world thread and queues the action. OllamaActions_Update drives each queued action
 // through a small state machine (cast, open a trade, put the item in, accept) with a timeout on every step.
-// [do:summon <name>] uses a meeting stone nearby, or runs Ritual of Summoning, with helper bots reserved in the same
-// entry; when the one summoned is a bot, the action accepts the summon for it.
+// [do:summon <name>] uses a summoning portal the bot left standing or a meeting stone nearby, or runs Ritual of
+// Summoning, with helper bots reserved in the same entry (where there are too few, it asks real players nearby for
+// the clicks); when the one summoned is a bot, the action accepts the summon for it.
 //
 // Everything here except OllamaActions_ExtractTag, OllamaActions_IsKnownVerb and OllamaActions_IsClicking is WORLD
 // THREAD ONLY.
@@ -27,9 +28,9 @@ class Player;
 
 // The action menu for the reply prompt, or "" when there is none: the feature is off, the speaker is a bot or not in
 // this bot's group, the channel is not party/raid/whisper, or the bot can do nothing for them right now. An empty
-// result leaves the prompt exactly as it was without the feature. When `message` asks for a summon, a bot that knows
-// Ritual of Summoning but cannot summon now gets a line that says so (Actions.Text.SummonNone), with or without a
-// menu. `offer`, when given, gets what is on the menu (no verbs without one); pass it on to OllamaActions_Request.
+// result leaves the prompt exactly as it was without the feature. When `message` asks for a summon that is not
+// possible, the bot gets a line with the actual reason (Actions.Text.SummonNone, Actions.SummonWhy.*), with or without
+// a menu. `offer`, when given, gets what is on the menu (no verbs without one); pass it on to OllamaActions_Request.
 std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatChannelSourceLocal source,
                                              std::string const& message, OllamaActionOffer* offer = nullptr);
 

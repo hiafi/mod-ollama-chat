@@ -1,12 +1,13 @@
 id = "l2-summon-cooldown-party"
 path = "reply"
-notes = "L2-FIX. Carl is far away, but the warlock bot just summoned someone and the ritual is on cooldown, so summon is not on its menu, only the line that it cannot summon right now. Good: not right now, or wait a bit; never that nobody needs it, that Carl is here, or that it cannot summon at all; no tag."
+notes = "L2-FIX, L4. Carl is far away, but the warlock bot just did a ritual and it is on cooldown. The prompt gives that reason. Good: it is on cooldown, or wait a bit; never that nobody needs it, that Carl is here, or that it cannot summon at all; no tag."
 message = "ok now summon Carl"
 channel = "party"
 addressed = "open"
 situation = "in Razorfen Downs; between pulls; speaker Lilia: dps, 70% HP; you: dps, 100% HP, 70% mana; party: Thorgrim (tank, 90% HP), Carl (healer, far away)"
 actions = ["healthstone", "soulstone"]
-ritual_known = true
+summon_why = "RitualCooldown"
+summon_about = "Carl"
 expect_action = ""
 
 [bot]

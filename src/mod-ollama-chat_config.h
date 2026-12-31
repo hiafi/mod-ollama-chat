@@ -1,6 +1,7 @@
 #ifndef MOD_OLLAMA_CHAT_CONFIG_H
 #define MOD_OLLAMA_CHAT_CONFIG_H
 
+#include <array>
 #include <string>
 #include <cstdint>
 #include <vector>
@@ -174,13 +175,51 @@ extern std::string g_ActionsKeywordsBuff;
 extern std::string g_ActionsKeywordsSummon;
 extern std::string g_ActionsTextSummon;          // {target_name}
 extern std::string g_ActionsTextSummonSelf;      // {target_name}: the asker is the one to summon
-extern std::string g_ActionsTextSummonNone;      // the bot knows the ritual but can summon nobody now
+extern std::string g_ActionsTextSummonNone;      // {reason}: a summon was asked for and is not possible
 extern std::string g_ActionsSummonLine;          // {target_name}
+extern std::string g_ActionsSummonClickLine;     // {player_name}, {target_name}: asks a player for the click at a stone
+extern std::string g_ActionsSummonRitualLine;    // {player_name}, {target_name}: asks players for the ritual's clicks
 extern float       g_ActionsSummonDistance;
 extern float       g_ActionsSummonHelperRange;
 extern float       g_ActionsSummonStoneRange;    // 0 = no meeting stones
 extern bool        g_ActionsSummonPreferStone;
 extern uint32_t    g_ActionsSummonCooldownSeconds;
+
+// Why a summon is not possible. Each has a text for the prompt, OllamaChat.Actions.SummonWhy.<name>, with
+// {target_name} and {player_name} (the one asking). The order is that of the table in config.cpp.
+enum class OllamaSummonWhy : uint8_t
+{
+    None,
+    Cooldown,
+    Busy,
+    Combat,
+    Dead,
+    Travel,
+    Place,
+    NoWay,
+    StoneLevel,
+    StoneHelper,
+    RitualCooldown,
+    RitualCost,
+    RitualHelpers,
+    NobodyFar,
+    TargetSelf,
+    TargetOffline,
+    TargetLoading,
+    TargetNotInGroup,
+    TargetDead,
+    TargetCombat,
+    TargetFlight,
+    TargetPending,
+    TargetNear,
+    TargetWithAsker,
+    TargetInstance,
+    Count
+};
+
+// The <name> of the config key; also what the log and the .ollama action command say.
+char const* OllamaSummonWhyName(OllamaSummonWhy why);
+extern std::array<std::string, static_cast<std::size_t>(OllamaSummonWhy::Count)> g_ActionsSummonWhy;
 
 // --------------------------------------------
 // Personality and Prompt Data
