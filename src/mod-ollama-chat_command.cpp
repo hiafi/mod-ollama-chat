@@ -393,6 +393,8 @@ bool OllamaChatConfigCommand::HandleOllamaPersonalityGetCommand(ChatHandler* han
     
     handler->SendSysMessage(fmt::format("OllamaChat: Bot '{}' has personality '{}'", botName, personality));
     handler->SendSysMessage(fmt::format("  Prompt: {}", prompt));
+    if (auto it = g_PersonalityTraits.find(personality); it != g_PersonalityTraits.end() && !it->second.style.empty())
+        handler->SendSysMessage(fmt::format("  Style: {}  Interests: {}", it->second.style, it->second.interests));
     
     return true;
 }
@@ -489,9 +491,10 @@ bool OllamaChatConfigCommand::HandleOllamaStatusCommand(ChatHandler* handler)
                              (unsigned long long)dispatch.totalSubmitted,
                              (unsigned long long)dispatch.totalDelivered,
                              (unsigned long long)dispatch.totalFailed);
-    handler->PSendSysMessage("Dropped: {} queue-full, {} empty-after-cleanup, {} by governor",
+    handler->PSendSysMessage("Dropped: {} queue-full, {} empty-after-cleanup, {} spoken reasoning, {} by governor",
                              (unsigned long long)dispatch.totalDroppedQueueFull,
                              (unsigned long long)dispatch.totalDroppedEmpty,
+                             (unsigned long long)dispatch.totalDroppedReasoning,
                              (unsigned long long)dispatch.totalDroppedGovernor);
     handler->PSendSysMessage("Skipped: {} (the model chose to say nothing)",
                              (unsigned long long)dispatch.totalSkipped);

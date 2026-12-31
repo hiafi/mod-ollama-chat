@@ -83,6 +83,7 @@ struct OllamaChatRequest
     // Resolved on the world thread before submission so the worker never has
     // to touch a Player to know these.
     std::string botName;
+    std::string targetName;       // the addressee, if any; filled in by OllamaDispatch_Submit
     std::string originMessage;    // the message being replied to, if any
 
     // OllamaChat.Actions: what the action menu in the prompt offered (no verbs = no menu). With a menu the worker
@@ -137,6 +138,7 @@ struct OllamaDispatchStats
     uint64_t totalDelivered;
     uint64_t totalDroppedQueueFull;
     uint64_t totalDroppedEmpty;
+    uint64_t totalDroppedReasoning;
     uint64_t totalDroppedGovernor;
     uint64_t totalSkipped;
     uint64_t totalFailed;

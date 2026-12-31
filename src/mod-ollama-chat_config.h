@@ -189,6 +189,40 @@ extern std::unordered_map<uint64_t, std::string> g_BotPersonalityList;
 extern std::unordered_map<std::string, std::string> g_PersonalityPrompts;
 extern std::vector<std::string> g_PersonalityKeys;
 extern std::vector<std::string> g_PersonalityKeysRandomOnly; // Personalities that can be randomly assigned
+
+// The split form of a personality: how the person types (always in the prompt) apart from what they like to talk about
+// (only when it fits, or now and then). A template row without a style keeps using its prompt text as one block.
+struct OllamaPersonalityTraits
+{
+    std::string              style;
+    std::string              interests;
+    std::vector<std::string> keywords;       // words in a line that make the interests fit
+    uint32_t                 weight = 100;   // relative chance in the random assignment; 0 = never
+};
+extern std::unordered_map<std::string, OllamaPersonalityTraits> g_PersonalityTraits;
+extern bool        g_PersonalityHasManualColumn;       // mod_ollama_chat_personality.manual exists
+extern uint32_t    g_PersonalityInterestChance;        // percent, when no keyword matches
+extern std::string g_PersonalityInterestTemplate;      // {interests}
+
+// --------------------------------------------
+// Length hint (OllamaChat.LengthHint.*)
+// --------------------------------------------
+struct OllamaLengthWeights
+{
+    uint32_t brief  = 0;
+    uint32_t medium = 0;
+    uint32_t full   = 0;
+};
+extern bool                g_LengthHintEnable;
+extern OllamaLengthWeights g_LengthHintReply;
+extern OllamaLengthWeights g_LengthHintOpener;
+extern OllamaLengthWeights g_LengthHintReaction;
+extern std::string         g_LengthHintShortText;
+extern std::string         g_LengthHintMediumText;
+extern std::string         g_LengthHintLongText;
+
+// Drop a reply in which the model talks itself through what to say.
+extern bool                g_RejectReasoning;
 extern std::string g_DefaultPersonalityPrompt;
 
 // --------------------------------------------

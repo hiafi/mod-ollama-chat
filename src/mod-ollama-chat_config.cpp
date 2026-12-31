@@ -364,6 +364,22 @@ std::unordered_map<uint64_t, std::string> g_BotPersonalityList;
 std::unordered_map<std::string, std::string> g_PersonalityPrompts;
 std::vector<std::string> g_PersonalityKeys;
 std::vector<std::string> g_PersonalityKeysRandomOnly;
+std::unordered_map<std::string, OllamaPersonalityTraits> g_PersonalityTraits;
+bool        g_PersonalityHasManualColumn = false;
+uint32_t    g_PersonalityInterestChance = 17;
+std::string g_PersonalityInterestTemplate;
+
+// --------------------------------------------
+// Length hint
+// --------------------------------------------
+bool                g_LengthHintEnable = false;
+OllamaLengthWeights g_LengthHintReply;
+OllamaLengthWeights g_LengthHintOpener;
+OllamaLengthWeights g_LengthHintReaction;
+std::string         g_LengthHintShortText;
+std::string         g_LengthHintMediumText;
+std::string         g_LengthHintLongText;
+bool                g_RejectReasoning = false;
 std::string g_DefaultPersonalityPrompt;
 
 // --------------------------------------------
@@ -552,6 +568,36 @@ uint32_t g_TypingSimulationBaseDelay = 1000;     // 1000ms base delay
 uint32_t g_TypingSimulationDelayPerChar = 250;
 uint32_t g_TypingSimulationMaxDelay     = 8000;   // 250ms per character (4 chars/sec)
 
+// True when `table` in the characters database has every one of `columns`.
+static bool CharacterTableHasColumns(char const* table, std::vector<std::string> const& columns)
+{
+    std::string list;
+    for (std::string const& column : columns)
+        list += (list.empty() ? "'" : ",'") + column + "'";
+
+    QueryResult result = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.columns "
+        "WHERE table_schema = DATABASE() AND table_name = '{}' AND column_name IN ({})", table, list);
+    return result && (*result)[0].Get<uint64>() == columns.size();
+}
+
+// "35,45,20": the weights of a short, medium and long line.
+static OllamaLengthWeights ParseLengthWeights(std::string const& key, std::string const& stock)
+{
+    std::vector<std::string> const parts = SplitString(sConfigMgr->GetOption<std::string>(key, stock), ',');
+    OllamaLengthWeights weights;
+    if (parts.size() != 3)
+    {
+        LOG_ERROR("module.ollamachat", "[Ollama Chat] {} needs three numbers (short,medium,long); no hint is given.",
+                  key);
+        return weights;
+    }
+
+    weights.brief  = Acore::StringTo<uint32>(parts[0]).value_or(0);
+    weights.medium = Acore::StringTo<uint32>(parts[1]).value_or(0);
+    weights.full   = Acore::StringTo<uint32>(parts[2]).value_or(0);
+    return weights;
+}
+
 // Load Bot Personalities from Database
 void LoadBotPersonalityList()
 {    
@@ -562,6 +608,8 @@ void LoadBotPersonalityList()
         LOG_ERROR("module.ollamachat", "[Ollama Chat] Please source the required database table first");
         return;
     }
+
+    g_PersonalityHasManualColumn = CharacterTableHasColumns("mod_ollama_chat_personality", { "manual" });
 
     QueryResult result = CharacterDatabase.Query("SELECT guid,personality FROM mod_ollama_chat_personality");
 
@@ -839,6 +887,22 @@ void LoadOllamaChatConfig()
     OllamaActions_InvalidateCache();
 
     g_DefaultPersonalityPrompt        = sConfigMgr->GetOption<std::string>("OllamaChat.DefaultPersonalityPrompt", "");
+
+    g_PersonalityInterestChance       = sConfigMgr->GetOption<uint32_t>("OllamaChat.Personality.InterestChance", 17);
+    g_PersonalityInterestTemplate     = sConfigMgr->GetOption<std::string>("OllamaChat.Personality.InterestTemplate",
+        " You like to talk about {interests}.");
+
+    g_LengthHintEnable                = sConfigMgr->GetOption<bool>("OllamaChat.LengthHint.Enable", false);
+    g_LengthHintReply                 = ParseLengthWeights("OllamaChat.LengthHint.Reply", "35,45,20");
+    g_LengthHintOpener                = ParseLengthWeights("OllamaChat.LengthHint.Opener", "0,60,40");
+    g_LengthHintReaction              = ParseLengthWeights("OllamaChat.LengthHint.Reaction", "70,30,0");
+    g_LengthHintShortText             = sConfigMgr->GetOption<std::string>("OllamaChat.LengthHint.ShortText",
+        "Length: 1 to 3 words.");
+    g_LengthHintMediumText            = sConfigMgr->GetOption<std::string>("OllamaChat.LengthHint.MediumText",
+        "Length: 4 to 8 words, one thought.");
+    g_LengthHintLongText              = sConfigMgr->GetOption<std::string>("OllamaChat.LengthHint.LongText",
+        "Length: 9 to 15 words, one sentence.");
+    g_RejectReasoning                 = sConfigMgr->GetOption<bool>("OllamaChat.RejectReasoning", false);
 
     g_MaxConversationHistory          = sConfigMgr->GetOption<uint32_t>("OllamaChat.MaxConversationHistory", 5);
     g_ConversationHistorySaveInterval = sConfigMgr->GetOption<uint32_t>("OllamaChat.ConversationHistorySaveInterval", 10);
@@ -1320,8 +1384,15 @@ void LoadPersonalityTemplatesFromDB()
     g_PersonalityPrompts.clear();
     g_PersonalityKeys.clear();
     g_PersonalityKeysRandomOnly.clear();
+    g_PersonalityTraits.clear();
 
-    QueryResult result = CharacterDatabase.Query("SELECT `key`, `prompt`, `manual_only` FROM `mod_ollama_chat_personality_templates`");
+    // The split columns came later; without them every row is one block of text with the same weight.
+    bool const hasTraits = CharacterTableHasColumns("mod_ollama_chat_personality_templates",
+                                                    { "style", "interests", "interest_keywords", "weight" });
+    QueryResult result = CharacterDatabase.Query(hasTraits
+        ? "SELECT `key`, `prompt`, `manual_only`, `style`, `interests`, `interest_keywords`, `weight` "
+          "FROM `mod_ollama_chat_personality_templates`"
+        : "SELECT `key`, `prompt`, `manual_only` FROM `mod_ollama_chat_personality_templates`");
     if (!result)
     {
         LOG_ERROR("module.ollamachat", "[Ollama Chat] No personality templates found in the database!");
@@ -1335,6 +1406,16 @@ void LoadPersonalityTemplatesFromDB()
         bool manualOnly = (*result)[2].Get<bool>();
         
         g_PersonalityPrompts[key] = prompt;
+
+        if (hasTraits)
+        {
+            OllamaPersonalityTraits& traits = g_PersonalityTraits[key];
+            traits.style     = (*result)[3].Get<std::string>();
+            traits.interests = (*result)[4].Get<std::string>();
+            traits.keywords  = SplitString((*result)[5].Get<std::string>(), ',');
+            traits.weight    = (*result)[6].Get<uint32>();
+        }
+
         g_PersonalityKeys.push_back(key);
         
         // Only add to random pool if not manual_only

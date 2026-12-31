@@ -539,6 +539,19 @@ OllamaChat.EnableRPPersonalities = 0
 #     Default:     Talk like a standard WoW player.
 OllamaChat.DefaultPersonalityPrompt = "Speak like a real WoW player. Stay in character and use casual in-game tone."
 
+# OllamaChat.Personality.InterestChance
+#     Description: A personality template can split how the bot types (column style) from what it likes to talk about
+#                  (columns interests and interest_keywords). The style is part of every prompt. The interests are
+#                  added when the message contains one of the keywords, and otherwise with this chance (0-100).
+#                  Templates without a style use their whole prompt every time, as before.
+#     Default:     17
+OllamaChat.Personality.InterestChance = 17
+
+# OllamaChat.Personality.InterestTemplate
+#     Description: The sentence that carries the interests. Placeholder: {interests}
+#     Default:     You like to talk about {interests}.
+OllamaChat.Personality.InterestTemplate = " You like to talk about {interests}."
+
 # --------------------------------------------
 # CONVERSATION HISTORY AND SNAPSHOT SYSTEM
 # --------------------------------------------
@@ -1495,9 +1508,47 @@ OllamaChat.TypingSimulationMaxDelay = 8000
 
 ###############################################################################
 #
+#   OLLAMA CHAT - LINE LENGTH
+#
+###############################################################################
+
+#    OllamaChat.LengthHint.Enable
+#        End every prompt with a length picked at random, so lines vary the
+#        way real chat does instead of all using the full length allowed.
+#        Default: 0
+OllamaChat.LengthHint.Enable = 0
+
+#    OllamaChat.LengthHint.Reply
+#    OllamaChat.LengthHint.Opener
+#    OllamaChat.LengthHint.Reaction
+#        Weights for a short, a medium and a long line, in that order, for
+#        answers, for lines that open a conversation, and for reactions to
+#        events. An answer to a question is never given the short length.
+#        Defaults: 35,45,20 / 0,60,40 / 70,30,0
+OllamaChat.LengthHint.Reply = 35,45,20
+OllamaChat.LengthHint.Opener = 0,60,40
+OllamaChat.LengthHint.Reaction = 70,30,0
+
+#    OllamaChat.LengthHint.ShortText
+#    OllamaChat.LengthHint.MediumText
+#    OllamaChat.LengthHint.LongText
+#        What the prompt says for each length.
+OllamaChat.LengthHint.ShortText = "Length: 1 to 3 words."
+OllamaChat.LengthHint.MediumText = "Length: 4 to 8 words, one thought."
+OllamaChat.LengthHint.LongText = "Length: 9 to 15 words, one sentence."
+
+###############################################################################
+#
 #   OLLAMA CHAT - RESPONSE CLEANUP
 #
 ###############################################################################
+
+#    OllamaChat.RejectReasoning
+#        Drop a reply that is the model thinking out loud about what to say
+#        ("Leet wants water, so I should just acknowledge it") instead of a
+#        chat line. The bot stays quiet; an action tag in it still runs.
+#        Default: 0
+OllamaChat.RejectReasoning = 0
 
 #    OllamaChat.MaxReplyLength
 #        Maximum reply length in bytes. WoW chat is limited to 255; the reply

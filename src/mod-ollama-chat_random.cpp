@@ -7,6 +7,7 @@
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_roleplay.h"
 #include "mod-ollama-chat_sentiment.h"
+#include "mod-ollama-chat_style.h"
 #include "mod-ollama-chat_memory.h"
 #include "mod-ollama-chat_topics.h"
 #include "mod-ollama-chat_world.h"
@@ -137,7 +138,7 @@ namespace
             return "";
 
         const std::string personality       = GetBotPersonality(bot);
-        const std::string personalityPrompt = GetPersonalityPromptAddition(personality);
+        const std::string personalityPrompt = BuildPersonalityText(personality, environmentInfo, g_PersonalityInterestChance);
 
         AreaTableEntry const* area = botAI->GetCurrentArea();
         AreaTableEntry const* zone = botAI->GetCurrentZone();
@@ -189,6 +190,7 @@ namespace
         prompt += Memory_BuildPromptSection(bot, nullptr);
         prompt += Roleplay_BuildVoicePrompt(bot);
         prompt += Expression_BuildGesturePrompt();
+        prompt += BuildLengthHint(OllamaLengthKind::Reply);
 
         return prompt;
     }

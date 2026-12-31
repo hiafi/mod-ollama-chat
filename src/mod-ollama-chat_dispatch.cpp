@@ -88,6 +88,7 @@ namespace
     std::atomic<uint64_t> g_totalDelivered{ 0 };
     std::atomic<uint64_t> g_droppedQueueFull{ 0 };
     std::atomic<uint64_t> g_droppedEmpty{ 0 };
+    std::atomic<uint64_t> g_droppedReasoning{ 0 };
     std::atomic<uint64_t> g_droppedGovernor{ 0 };
     std::atomic<uint64_t> g_skipped{ 0 };
     std::atomic<uint64_t> g_totalFailed{ 0 };
@@ -164,6 +165,19 @@ namespace
                          task.request.botName, text);
             }
             text = std::move(filtered);
+        }
+
+        // The model sometimes types its reasoning instead of its answer. Saying nothing is better than saying that.
+        // An action tag in it still counts: the player asked, and delivery validates it like any other.
+        if (g_RejectReasoning && !text.empty() &&
+            IsSpokenReasoning(text, task.request.botName, task.request.targetName))
+        {
+            ++g_droppedReasoning;
+            LOG_DEBUG("module.ollamachat", "[Ollama Chat] Bot {} reply dropped as spoken reasoning: '{}'",
+                      task.request.botName, text);
+            text.clear();
+            if (actionVerb.empty())
+                return;
         }
 
         // A reply that was only the tag still acts; the bot says the configured line, or nothing.
@@ -560,6 +574,10 @@ bool OllamaDispatch_Submit(OllamaChatRequest request)
     if (request.skipToken.empty())
         request.skipToken = g_SkipToken;
 
+    if (request.targetGuid && request.targetName.empty())
+        if (Player* target = ObjectAccessor::FindConnectedPlayer(ObjectGuid(request.targetGuid)))
+            request.targetName = target->GetName();
+
     Task task;
     task.type    = TaskType::ChatReply;
     task.request = std::move(request);
@@ -767,6 +785,7 @@ OllamaDispatchStats OllamaDispatch_GetStats()
     stats.totalDelivered        = g_totalDelivered.load();
     stats.totalDroppedQueueFull = g_droppedQueueFull.load();
     stats.totalDroppedEmpty     = g_droppedEmpty.load();
+    stats.totalDroppedReasoning = g_droppedReasoning.load();
     stats.totalDroppedGovernor  = g_droppedGovernor.load();
     stats.totalSkipped          = g_skipped.load();
     stats.totalFailed           = g_totalFailed.load();

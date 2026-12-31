@@ -46,6 +46,7 @@
 #include "mod-ollama-chat_topics.h"
 #include "mod-ollama-chat_random.h"
 #include "mod-ollama-chat_situation.h"
+#include "mod-ollama-chat_style.h"
 #include <iomanip>
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -2103,7 +2104,7 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
     uint64_t playerGuid             = player->GetGUID().GetRawValue();
 
     std::string personality         = GetBotPersonality(bot);
-    std::string personalityPrompt   = GetPersonalityPromptAddition(personality);
+    std::string personalityPrompt   = BuildPersonalityText(personality, playerMessage, g_PersonalityInterestChance);
     std::string botName             = bot->GetName();
     uint32_t botLevel               = bot->GetLevel();
     uint8_t botGenderByte           = bot->getGender();
@@ -2229,6 +2230,9 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
 
     prompt += actions;
 
+    // Last, so nothing after it dilutes it.
+    prompt += BuildLengthHint(OllamaLengthKind::Reply, playerMessage);
+
     // Debug logging for full prompt including RAG information
     if (g_DebugEnabled && g_DebugShowFullPrompt) {
         LOG_INFO("module.ollamachat", "[Ollama Chat] Full prompt sent to bot {} for player {}: {}", botName, playerName, prompt);
@@ -2255,7 +2259,7 @@ std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textE
         emoteName = "gestures at";
 
     const std::string personality       = GetBotPersonality(bot);
-    const std::string personalityPrompt = GetPersonalityPromptAddition(personality);
+    const std::string personalityPrompt = BuildPersonalityText(personality, "", 0);
 
     std::string prompt = SafeFormat(
         g_EmoteReactionPromptTemplate,
@@ -2273,7 +2277,7 @@ std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textE
     if (g_RoleplayEnable)
         prompt += Roleplay_BuildVoicePrompt(bot);
 
-    return prompt;
+    return prompt + BuildLengthHint(OllamaLengthKind::Reaction);
 }
 
 // --------------------------------------------------------------------------
