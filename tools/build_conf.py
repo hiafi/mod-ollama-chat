@@ -332,6 +332,12 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.GuildEnvCommentGuildPvP": set(),
     "OllamaChat.GuildEnvCommentGuildCommunity": set(),
     "OllamaChat.DefaultPersonalityPrompt": set(),
+    # personality.cpp BuildPersonalityText
+    "OllamaChat.Personality.InterestTemplate": {"interests"},
+    # style.cpp BuildLengthHint
+    "OllamaChat.LengthHint.ShortText": set(),
+    "OllamaChat.LengthHint.MediumText": set(),
+    "OllamaChat.LengthHint.LongText": set(),
     "OllamaChat.Actions.Text.Water": set(),
     "OllamaChat.Actions.Text.Food": set(),
     "OllamaChat.Actions.Text.Healthstone": set(),

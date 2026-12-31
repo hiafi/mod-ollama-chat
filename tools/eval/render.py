@@ -7,6 +7,8 @@ Mirrors, function by function:
            ``GetSentimentPromptAddition``    (src/mod-ollama-chat_sentiment.cpp)
 * random - ``BuildRandomChatterPrompt``      (src/mod-ollama-chat_random.cpp)
            the topic text (``Topics_Pick``)  (src/mod-ollama-chat_topics.cpp)
+* the personality text (``BuildPersonalityText``, src/mod-ollama-chat_personality.cpp) and the length hint
+  (``BuildLengthHint``, src/mod-ollama-chat_style.cpp)
 * event  - ``OllamaBotEventChatter::BuildPrompt`` (src/mod-ollama-chat_events.cpp)
 
 Anything the C++ reads from a live ``Player`` comes from the case file instead.
@@ -23,6 +25,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from build_conf import ALLOWED_PLACEHOLDERS, parse_template
+from personalities import Personality
 from rag import RagSystem
 
 
@@ -391,8 +394,56 @@ def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name
     return section + none_text
 
 
-def personality_for(cfg: Config, view: CaseView, personalities: Mapping[str, str]) -> tuple[str, str]:
-    """(personality name, personality prompt) as GetBotPersonality + GetPersonalityPromptAddition give them."""
+def contains_keyword(text: str, keywords) -> bool:
+    """ContainsKeyword (personality.cpp): the keyword stands alone, any case, optional plural s."""
+    return any(re.search(rf"(?<![A-Za-z0-9]){re.escape(k)}s?(?![A-Za-z0-9])", text, re.IGNORECASE)
+               for k in keywords if k)
+
+
+QUESTION_WORDS = ("how", "where", "what", "whats", "wheres", "who", "whos", "when", "why", "which", "anyone know")
+
+
+def looks_like_question(message: str) -> bool:
+    return "?" in message or contains_keyword(message, QUESTION_WORDS)
+
+
+def build_length_hint(cfg: Config, view: "CaseView", sample: int, kind: str, message: str = "") -> str:
+    """BuildLengthHint (style.cpp). ``kind`` is Reply, Opener or Reaction."""
+    if not cfg.boolean("LengthHint.Enable", False):
+        return ""
+    stock = {"Reply": "35,45,20", "Opener": "0,60,40", "Reaction": "70,30,0"}[kind]
+    try:
+        brief, medium, full = (int(w) for w in cfg.text("LengthHint." + kind, stock).split(","))
+    except ValueError:
+        brief, medium, full = (int(w) for w in stock.split(","))
+    if message and looks_like_question(message):
+        brief = 0
+    total = brief + medium + full
+    if not total:
+        return ""
+    roll = rng_for(view.seed, sample, "length").randint(1, total)
+    name = "Short" if roll <= brief else "Medium" if roll <= brief + medium else "Long"
+    text = cfg.text(f"LengthHint.{name}Text", "")
+    return " " + text if text else ""
+
+
+def build_personality_text(cfg: Config, view: "CaseView", sample: int, p: Personality, topic: str,
+                           interest_chance: int | None = None) -> str:
+    """BuildPersonalityText (personality.cpp): the style, plus the interests on a keyword or a roll."""
+    if not p.style:
+        return p.prompt
+    chance = cfg.integer("Personality.InterestChance", 17) if interest_chance is None else interest_chance
+    template = cfg.text("Personality.InterestTemplate", " You like to talk about {interests}.")
+    if p.interests and template and (contains_keyword(topic, p.keywords)
+                                     or rng_for(view.seed, sample, "interest").randint(1, 100) <= chance):
+        return p.style + safe_format(template, {"interests": p.interests}, "Personality.InterestTemplate")
+    return p.style
+
+
+def personality_for(cfg: Config, view: CaseView, personalities: Mapping[str, Any], sample: int = 0,
+                    topic: str = "", interest_chance: int | None = None) -> tuple[str, str]:
+    """(personality name, personality text) as GetBotPersonality + BuildPersonalityText give them. ``personalities``
+    maps a key to a Personality or to its plain prompt. ``topic`` is the text the interest keywords are looked up in."""
     default_prompt = cfg.text("DefaultPersonalityPrompt", "")
     if not cfg.boolean("EnableRPPersonalities", False):
         name = "default"
@@ -401,7 +452,10 @@ def personality_for(cfg: Config, view: CaseView, personalities: Mapping[str, str
         name = bot.get("personality", "default")
         if name != "default" and name not in personalities:
             raise CaseError(f"case '{view.id}': personality '{name}' is not in the personalities file")
-    return name, personalities.get(name, default_prompt)
+    p = personalities.get(name, default_prompt)
+    if isinstance(p, str):
+        return name, p
+    return name, build_personality_text(cfg, view, sample, p, topic, interest_chance)
 
 
 def sentiment_info(cfg: Config, view: CaseView, player_name: str | None) -> str:
@@ -506,7 +560,7 @@ def situation_text(cfg: Config, case: Mapping[str, Any], where: str) -> str:
     return safe_format(template, {"details": details}, f"{where} SituationTemplate")
 
 
-def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, str],
+def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
                  rag: RagSystem | None, sample: int) -> Rendered:
     where = f"case '{view.id}'"
     bot = view.section("bot")
@@ -518,7 +572,7 @@ def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, str],
     if not cfg.text("ChatPromptTemplate"):
         raise CaseError(f"{where}: ChatPromptTemplate is empty; the module sends nothing in that case")
 
-    personality = personality_for(cfg, view, personalities)
+    personality = personality_for(cfg, view, personalities, sample, message)
     player_name = player.get("name", MISSING)
     if player_name is MISSING:
         raise CaseError(f"{where}: [player] needs a name")
@@ -588,6 +642,7 @@ def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, str],
     prompt += build_gesture_prompt(cfg, rng_for(view.seed, sample, "gesture"))
     actions = build_action_section(cfg, view, player_name, bot.get("name", MISSING))
     prompt += actions
+    prompt += build_length_hint(cfg, view, sample, "Reply", message)
 
     channel = view.case.get("channel", "say")
     summary = f"{_summary(view)}; {player_name} says ({channel}): {message!r}"
@@ -653,13 +708,13 @@ def pick_variation(cfg: Config, view: CaseView, sample: int) -> str:
     return chosen[min(int(pick * len(chosen)), len(chosen) - 1)]
 
 
-def render_random(cfg: Config, view: CaseView, personalities: Mapping[str, str],
+def render_random(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
                   rag: RagSystem | None, sample: int) -> Rendered:
     where = f"case '{view.id}'"
     view.section("bot")
-    personality = personality_for(cfg, view, personalities)
-    args = _bot_args(view, personality)
-    args["environment_info"] = pick_env_text(cfg, view, sample)
+    environment_info = pick_env_text(cfg, view, sample)
+    args = _bot_args(view, personality_for(cfg, view, personalities, sample, environment_info))
+    args["environment_info"] = environment_info
     prompt = safe_format(cfg.text("RandomChatterPromptTemplate"), args, f"{where} RandomChatterPromptTemplate")
 
     variation = pick_variation(cfg, view, sample)
@@ -669,6 +724,7 @@ def render_random(cfg: Config, view: CaseView, personalities: Mapping[str, str],
     prompt += build_memory_section(cfg, view, about_name=None)
     prompt += build_roleplay_voice(cfg, view)
     prompt += build_gesture_prompt(cfg, rng_for(view.seed, sample, "gesture"))
+    prompt += build_length_hint(cfg, view, sample, "Reply")
     return Rendered(prompt, cfg.text("SystemPrompt", ""), "random", [],
                     f"{_summary(view)}; topic: {args['environment_info']}", FORMAT_ERROR in prompt)
 
@@ -716,12 +772,12 @@ def event_type_text(cfg: Config, ev: Mapping[str, Any], where: str) -> str:
     return cfg.text(key)
 
 
-def render_event(cfg: Config, view: CaseView, personalities: Mapping[str, str],
+def render_event(cfg: Config, view: CaseView, personalities: Mapping[str, Any],
                  rag: RagSystem | None, sample: int) -> Rendered:
     where = f"case '{view.id}'"
     view.section("bot")
     ev = view.section("event")
-    personality = personality_for(cfg, view, personalities)
+    personality = personality_for(cfg, view, personalities, sample, str(ev.get("event_detail", "")))
     actor = ev.get("actor_name", MISSING)
     args = _bot_args(view, personality)
     args.update({
@@ -734,12 +790,13 @@ def render_event(cfg: Config, view: CaseView, personalities: Mapping[str, str],
     prompt += build_memory_section(cfg, view, about_name=None)
     prompt += build_roleplay_voice(cfg, view)
     prompt += build_gesture_prompt(cfg, rng_for(view.seed, sample, "gesture"))
+    prompt += build_length_hint(cfg, view, sample, "Reaction")
     return Rendered(prompt, cfg.text("SystemPrompt", ""), "event", [],
                     f"{_summary(view)}; event: {ev.get('actor_name')} {args['event_type']} {ev.get('event_detail')}",
                     FORMAT_ERROR in prompt)
 
 
-def render_case(cfg: Config, case: Mapping[str, Any], personalities: Mapping[str, str],
+def render_case(cfg: Config, case: Mapping[str, Any], personalities: Mapping[str, Any],
                 rag: RagSystem | None, sample: int) -> Rendered:
     cid = case.get("id")
     if not isinstance(cid, str) or not cid:

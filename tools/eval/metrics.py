@@ -39,6 +39,18 @@ CONFUSED_RE = re.compile(
     re.I)
 
 
+# Where a second thought starts: punctuation, a dash, or a joining word.
+_CLAUSE_RE = re.compile(r"\s*(?:[,;:.!?]+\s+|\s-+\s|\b(?:and|but|so|though|then|also|cuz|because)\b\s)", re.I)
+
+
+def has_second_clause(text: str) -> bool:
+    """Two or more words, a break, then three or more: the shape of an answer with something tacked on."""
+    for m in _CLAUSE_RE.finditer(text):
+        if len(text[:m.start()].split()) >= 2 and len(text[m.end():].split()) >= 3:
+            return True
+    return False
+
+
 def compute(replies: list[str], failures: int, openers: list[str], banned: list[str], skipped: int = 0) -> dict:
     """``replies`` are the non-empty processed replies of one variant, in run order. ``skipped`` counts the samples
     where the model answered with the skip token: no line, so not in ``replies`` and not a failure."""
@@ -65,6 +77,8 @@ def compute(replies: list[str], failures: int, openers: list[str], banned: list[
         "slang_open_pct": round(100.0 * slang / n, 1) if n else 0.0,
         "distinct_opener_ratio": round(len({first_word(r) for r in replies}) / n, 3) if n else 0.0,
         "words_mean": round(statistics.fmean(words), 1) if n else 0.0,
+        "words_median": statistics.median(words) if n else 0,
+        "second_clause_pct": round(100.0 * sum(1 for r in replies if has_second_clause(r)) / n, 1) if n else 0.0,
         "words_stdev": round(statistics.pstdev(words), 1) if n > 1 else 0.0,
         "banned_hits": sum(banned_counter.values()),
         "banned_top": banned_counter.most_common(5),

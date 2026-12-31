@@ -93,7 +93,18 @@ CASUAL = "Relaxed, types in lowercase..."
 GLITCHED_AI = { prompt = "Respond in fragmented...", manual_only = true }
 ```
 
-A table without `prompt`, with an unknown field, or with a non-string prompt is an error naming the key.
+An entry can also be split into how the bot types and what it likes to talk about:
+
+```toml
+CHEF = { style = "Friendly, plain lowercase.", interests = "cooking and fishing", keywords = ["cook", "recipe"], weight = 100 }
+```
+
+`style` is sent every time; `interests` only when the message (or topic, or event detail) contains one of the
+`keywords`, or with the chance `Personality.InterestChance`. `prompt` defaults to the style. `weight` (default 100) is
+the share in the random assignment to bots. `personalities_to_sql.py` writes the extra columns only when a file uses
+them; the table then needs the columns `style`, `interests`, `interest_keywords` and `weight`.
+
+A table without `prompt` or `style`, with an unknown field, or with a non-string prompt is an error naming the key.
 `sql_to_personalities.py` writes this form for `manual_only = 1` rows.
 
 * `--baseline-personalities <file>`: the baseline variant uses this file, the candidate uses `--personalities`.
@@ -121,6 +132,9 @@ A table without `prompt`, with an unknown field, or with a non-string prompt is 
 | event prompt | `OllamaBotEventChatter::BuildPrompt` in `src/mod-ollama-chat_events.cpp` |
 | memory and relationship blocks | `Memory_BuildPromptSection` |
 | gesture hint | `Expression_BuildGesturePrompt` |
+| personality text | `BuildPersonalityText` in `src/mod-ollama-chat_personality.cpp` |
+| length hint | `BuildLengthHint` in `src/mod-ollama-chat_style.cpp` |
+| spoken reasoning filter | `IsSpokenReasoning` in `src/mod-ollama-chat_response.cpp` |
 | retrieval | `src/mod-ollama-chat_rag.cpp`, reply path only |
 | request and response | `BuildOllamaRequest`/`ParseGenerateBody`, `BuildOpenAIRequest`/`ParseOpenAIBody`, `BuildAnthropicRequest`/`ParseAnthropicBody`, `OllamaBuildRequestHeaders`, the 429/503/529 back-off in `QueryOllama` |
 | channel and addressing phrases | `ChatChannelPhrase`, `AddressedPhrase` in `src/mod-ollama-chat_handler.cpp` |
@@ -136,7 +150,10 @@ Think mode is always off, as in the module's defaults.
 skip: no line, not a failure, shown as `_(skip)_` in the report, and counted in `skipped` / `skip_pct` (skipped samples
 over all answered samples) next to the other metrics; a token inside a longer reply is removed and the rest scored as a
 reply. `confused_pct` is the share of replies that open with `what`/`huh`/`wdym` or say they do not understand: the
-sign of a bot that took a callout for a question.
+sign of a bot that took a callout for a question. `second_clause_pct` is the share with two or more words, a break
+(punctuation or a joining word) and three or more words after it. `interest_pct` is the share that brings up the
+personality's interest unasked: a keyword of the candidate's personality that is in the line but not in the prompt's
+message or topic. Replies dropped by `RejectReasoning` are shown but not scored.
 
 `raw.jsonl` has one line per sample: case, variant, sample, prompt hash (not the prompt), system-prompt hash, raw and
 processed reply, token usage, latency, status, error and - for the reply path - the retrieved RAG ids and scores

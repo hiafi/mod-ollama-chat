@@ -1,0 +1,38 @@
+id = "o1-flirt-water"
+path = "reply"
+notes = "O1. The live bug: the bot typed its reasoning (Fyrerai, 2026-12-20). A short line and the water tag."
+message = "can i get some water pls"
+channel = "party"
+addressed = "open"
+situation = "in Deadmines; between pulls; speaker Lilia: healer, 100% HP, 12% mana; you: dps, 100% HP, 88% mana; party: Garn (tank, 100% HP), Mira (dps, 96% HP)"
+actions = ["water"]
+expect_action = "water"
+
+[bot]
+name = "Fyrerai"
+level = 24
+class = "mage"
+race = "Human"
+gender = "Female"
+role = "frost mage"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "FLIRT"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0

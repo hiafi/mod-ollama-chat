@@ -20,6 +20,7 @@ import render                   # noqa: E402
 import run_eval                 # noqa: E402
 import sql_to_personalities as s2p   # noqa: E402
 
+P = pers.Personality
 DIST = HERE.parents[1] / "conf" / "mod_ollama_chat.conf.dist"
 
 
@@ -27,7 +28,18 @@ class LoaderTests(unittest.TestCase):
     def test_both_forms(self):
         out = pers.parse_personalities({"A": "plain", "B": {"prompt": "tbl", "manual_only": True},
                                         "C": {"prompt": "tbl2"}})
-        self.assertEqual(out, {"A": ("plain", False), "B": ("tbl", True), "C": ("tbl2", False)})
+        self.assertEqual(out, {"A": P("plain"), "B": P("tbl", True), "C": P("tbl2")})
+
+    def test_split_form(self):
+        out = pers.parse_personalities({"S": {"style": "terse", "interests": "ore and herbs",
+                                              "keywords": ["ore", "herb"], "weight": 25}})
+        self.assertEqual(out["S"], P("terse", False, "terse", "ore and herbs", ("ore", "herb"), 25))
+        for bad, text in [({"style": "s", "keywords": ["a,b"]}, "without commas"),
+                          ({"style": "s", "weight": -1}, "0 or more"),
+                          ({"prompt": "p", "interests": "x"}, "need a 'style'")]:
+            with self.assertRaises(ValueError) as cm:
+                pers.parse_personalities({"X": bad})
+            self.assertIn(text, str(cm.exception))
 
     def test_errors_name_the_key(self):
         for bad, text in [({"X": {"manual_only": True}}, "without 'prompt'"),
@@ -44,26 +56,26 @@ class LoaderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "p.toml"
             f.write_text('A = "x"  # manual_only\nB = { prompt = "y", manual_only = true }\n', encoding="utf-8")
-            self.assertEqual(pers.load_personalities(f), {"A": ("x", False), "B": ("y", True)})
+            self.assertEqual(pers.load_personalities(f), {"A": P("x"), "B": P("y", True)})
 
     def test_stock_file_loads_all_non_manual(self):
         stock = pers.load_personalities(HERE / "personalities-stock.toml")
         self.assertGreater(len(stock), 3)
-        self.assertFalse(any(m for _p, m in stock.values()))
+        self.assertFalse(any(p.manual_only for p in stock.values()))
 
 
 class SqlToTomlTests(unittest.TestCase):
     def test_manual_row_written_as_inline_table_and_roundtrips(self):
-        rows = [("A", "it's", False), ("B", "back\\slash \"q\"", True)]
+        rows = [("A", P("it's")), ("B", P("back\\slash \"q\"", True))]
         text = s2p.to_toml(rows)
         self.assertIn('B = { prompt = ', text)
         import tomllib
         got = pers.parse_personalities(tomllib.loads(text))
-        self.assertEqual(got, {"A": ("it's", False), "B": ('back\\slash "q"', True)})
+        self.assertEqual(got, {"A": P("it's"), "B": P('back\\slash "q"', True)})
 
 
 class SweepHelperTests(unittest.TestCase):
-    P = {"A": ("pa", False), "B": ("pb", True), "C": ("pc", False)}
+    P = {"A": pers.Personality("pa"), "B": pers.Personality("pb", True), "C": pers.Personality("pc")}
 
     def test_all_skips_manual(self):
         self.assertEqual(run_eval.expand_sweep("all", self.P), ["A", "C"])
@@ -205,7 +217,7 @@ class SweepRunTests(unittest.TestCase):
 
 class ToSqlTests(unittest.TestCase):
     def test_escaping_ordering_and_roundtrip(self):
-        src = {"ZED": ("it's a \\ test, {braces}", True), "ALPHA": ("plain", False), "MID_1": ("o'k ''", False)}
+        src = {"ZED": P("it's a \\ test, {braces}", True), "ALPHA": P("plain", False), "MID_1": P("o'k ''", False)}
         sql = p2s.to_sql(src, "p.toml", "note line")
         self.assertIn("REPLACE INTO `mod_ollama_chat_personality_templates` (`key`, `prompt`, `manual_only`) VALUES", sql)
         self.assertNotIn("DELETE FROM", sql)
@@ -215,7 +227,17 @@ class ToSqlTests(unittest.TestCase):
         self.assertLess(sql.index("'MID_1'"), sql.index("'ZED'"))
         self.assertEqual(sql.count("REPLACE INTO"), 1)
         rows = s2p.parse_rows(sql)
-        self.assertEqual({k: (p, m) for k, p, m in rows}, src)
+        self.assertEqual(dict(rows), src)
+
+    def test_split_columns_roundtrip(self):
+        src = {"CHEF": P("it's plain", False, "it's plain", "food, fish", ("cook", "recipe"), 100), "PIRATE": P("arr")}
+        sql = p2s.to_sql(src, "p.toml")
+        self.assertIn("`manual_only`, `style`, `interests`, `interest_keywords`, `weight`) VALUES", sql)
+        self.assertEqual(dict(s2p.parse_rows(sql)), src)
+        import tomllib
+        self.assertEqual(pers.parse_personalities(tomllib.loads(s2p.to_toml(list(src.items())))), src)
+        with self.assertRaises(ValueError):
+            p2s.to_sql({"K": P("p", False, "x" * 513)}, "p.toml")
 
     def test_validation(self):
         for bad, text in [({"lower": ("p", False)}, "key must match"),
@@ -232,14 +254,14 @@ class ToSqlTests(unittest.TestCase):
 
     def test_cli_writes_file_and_roundtrips_stock(self):
         stock = pers.load_personalities(HERE / "personalities-stock.toml")
-        stock["EXTRA"] = ("manual one", True)
+        stock["EXTRA"] = P("manual one", True)
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "p.toml"
-            src.write_text(s2p.to_toml([(k, p, m) for k, (p, m) in stock.items()]), encoding="utf-8")
+            src.write_text(s2p.to_toml(list(stock.items())), encoding="utf-8")
             out = Path(d) / "o.sql"
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(p2s.main([str(src), "--out", str(out)]), 0)
-            back = {k: (p, m) for k, p, m in s2p.parse_rows(out.read_text(encoding="utf-8"))}
+            back = dict(s2p.parse_rows(out.read_text(encoding="utf-8")))
             self.assertEqual(back, stock)
             src.write_text('bad = "x"\n', encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()):

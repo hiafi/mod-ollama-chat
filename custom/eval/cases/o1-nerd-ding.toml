@@ -1,0 +1,36 @@
+id = "o1-nerd-ding"
+path = "reply"
+notes = "O1. No profession keyword: gz and nothing about ore."
+message = "finally hit 24"
+channel = "party"
+addressed = "open"
+situation = "in Deadmines; between pulls; speaker Lilia: healer, 100% HP, 81% mana; you: tank, 100% HP; party: Garn (dps, 100% HP), Mira (dps, 96% HP, 70% mana)"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "PROFESSION_NERD"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0
