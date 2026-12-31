@@ -85,6 +85,12 @@ struct OllamaChatRequest
     std::string botName;
     std::string originMessage;    // the message being replied to, if any
 
+    // OllamaChat.Actions: what the action menu in the prompt offered (no verbs = no menu). With a menu the worker
+    // takes [do:...] tags out of the reply, and delivery acts only on what was offered. The line said when
+    // the reply was only a tag is copied here on the world thread (a worker must not read config).
+    OllamaActionOffer actionsOffered;
+    std::string actionSilentLine;
+
     // Post-delivery behaviour.
     bool triggerBotReplies = true;   // let other bots hear this line
     bool recordHistory     = false;  // append to conversation history

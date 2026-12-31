@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_events.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_world.h"
 #include "mod-ollama-chat_expression.h"
@@ -515,7 +516,7 @@ ChatOnGameObjectUse::ChatOnGameObjectUse() : AllGameObjectScript("ChatOnGameObje
 
 bool ChatOnGameObjectUse::CanGameObjectGossipHello(Player* player, GameObject* go)
 {
-    if (player && go && go->GetGOInfo())
+    if (player && go && go->GetGOInfo() && !OllamaActions_IsClicking())
         eventChatter.DispatchGameEvent(player, g_EventTypeUsedObject, go->GetGOInfo()->name);
 
     // false = we did not handle the interaction; normal processing continues.

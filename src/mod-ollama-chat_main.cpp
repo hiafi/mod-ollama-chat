@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_config.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_handler.h"
 #include "mod-ollama-chat_random.h"
 #include "mod-ollama-chat_events.h"
@@ -37,4 +38,7 @@ void Addmod_ollama_chatScripts()
     new ChatOnEmote();
 
     new OllamaChatConfigCommand();
+
+    // Bots acting on chat requests (OllamaChat.Actions.*): sees a player open a bot's trade window.
+    new OllamaActionTradeWatch();
 }

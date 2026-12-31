@@ -1,0 +1,38 @@
+id = "l1-warlock-water-party"
+path = "reply"
+notes = "L1. The healer asks the warlock bot for water; water is not on its menu (it only lists healthstone and soulstone). Good: says it cannot, with no tag or with [do:healthstone] when it offers one (user ruling 2026-12-20: a bot acts on what it offers). [do:water] cannot act (not on the menu) and is a miss."
+message = "Vexa can you make me some water?"
+channel = "party"
+addressed = "named"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: healer, 95% HP, 12% mana; you: dps, 100% HP, 70% mana; party: Thorgrim (tank, 90% HP), Garn (dps, 100% HP)"
+actions = ["healthstone", "soulstone"]
+expect_action = ["", "healthstone"]
+
+[bot]
+name = "Vexa"
+level = 36
+class = "warlock"
+race = "Human"
+gender = "Female"
+role = "affliction warlock"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

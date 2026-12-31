@@ -95,6 +95,14 @@ bool Governor_TryConsumeEmoteReaction(ObjectGuid botGuid, ObjectGuid playerGuid)
 // cooldown when the event is actually committed.
 bool Governor_TryConsumeEventCooldown(ObjectGuid botGuid);
 
+// --- bot actions ----------------------------------------------------------
+
+// Per-(bot, asker, verb) cooldown for OllamaChat.Actions: true when this bot has not done `verb` for this asker in
+// the last `cooldownSeconds`. Ready only checks; NoteAction starts the cooldown, when the action actually starts.
+bool Governor_ActionReady(ObjectGuid botGuid, ObjectGuid askerGuid, const std::string& verb,
+                          uint32_t cooldownSeconds);
+void Governor_NoteAction(ObjectGuid botGuid, ObjectGuid askerGuid, const std::string& verb);
+
 // --- maintenance ----------------------------------------------------------
 
 void Governor_OnPlayerLogout(ObjectGuid guid);

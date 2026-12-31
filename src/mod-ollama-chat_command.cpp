@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_command.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_sentiment.h"
 #include "mod-ollama-chat_personality.h"
@@ -17,6 +18,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerbotMgr.h"
+#include <algorithm>
+#include <cctype>
 #include <fmt/core.h>
 
 using namespace Acore::ChatCommands;
@@ -47,6 +50,7 @@ ChatCommandTable OllamaChatConfigCommand::GetCommands() const
         { "reload",      HandleOllamaReloadCommand,  SEC_ADMINISTRATOR, Console::Yes },
         { "status",      HandleOllamaStatusCommand,  SEC_ADMINISTRATOR, Console::Yes },
         { "test",        HandleOllamaTestCommand,    SEC_ADMINISTRATOR, Console::Yes },
+        { "action",      HandleOllamaActionCommand,  SEC_ADMINISTRATOR, Console::Yes },
         { "sentiment",   ollamaSentimentCommandTable },
         { "personality", ollamaPersonalityCommandTable }
     };
@@ -498,6 +502,15 @@ bool OllamaChatConfigCommand::HandleOllamaStatusCommand(ChatHandler* handler)
                              gov.blockedCooldown, gov.blockedRate, gov.blockedRepetition,
                              gov.blockedChainDepth, gov.blockedNoAudience);
 
+    const OllamaActionStats actions = OllamaActions_GetStats();
+    handler->PSendSysMessage("Actions: {}   {} requested, {} rejected, {} started, {} done, {} failed, {} pending",
+                             g_ActionsEnable ? "on" : "off",
+                             (unsigned long long)actions.requested, (unsigned long long)actions.rejected,
+                             (unsigned long long)actions.started, (unsigned long long)actions.done,
+                             (unsigned long long)actions.failed, actions.pending);
+    if (!actions.lastFailure.empty())
+        handler->PSendSysMessage("Last action failure: {}", actions.lastFailure);
+
     handler->PSendSysMessage("Roleplay: {} (strictness {})   Emote reactions: {}",
                              g_RoleplayEnable ? "on" : "off",
                              (uint32)g_RoleplayStrictness,
@@ -555,5 +568,51 @@ bool OllamaChatConfigCommand::HandleOllamaTestCommand(ChatHandler* handler, Acor
     }).detach();
 
     handler->PSendSysMessage("[Ollama Chat] Result will appear in the server log (module.ollamachat).");
+    return true;
+}
+
+bool OllamaChatConfigCommand::HandleOllamaActionCommand(ChatHandler* handler, std::string botName, std::string verb,
+                                                        Optional<std::string> first, Optional<std::string> second)
+{
+    std::transform(verb.begin(), verb.end(), verb.begin(), [](unsigned char c) { return std::tolower(c); });
+
+    // summon takes whom to summon first ("me" = the asker); every other verb takes only the asker.
+    const bool summon = verb == "summon";
+    std::string arg = summon && first ? *first : std::string();
+    Optional<std::string> askerName = summon ? second : first;
+    if (summon && arg.empty())
+    {
+        handler->PSendSysMessage("OllamaChat: usage .ollama action <bot> summon <name|me> [asker].");
+        return true;
+    }
+
+    Player* bot = ObjectAccessor::FindPlayerByName(botName);
+    if (!bot)
+    {
+        handler->PSendSysMessage("OllamaChat: bot '{}' not found.", botName);
+        return true;
+    }
+
+    // The asker defaults to whoever typed the command.
+    Player* asker = nullptr;
+    if (askerName)
+        asker = ObjectAccessor::FindPlayerByName(*askerName);
+    else if (handler->GetSession())
+        asker = handler->GetSession()->GetPlayer();
+
+    if (!asker)
+    {
+        handler->PSendSysMessage("OllamaChat: no asker (name one when running this from the console).");
+        return true;
+    }
+
+    std::string reason;
+    if (OllamaActions_Request(bot, asker, verb, arg, {}, true, reason))
+        handler->PSendSysMessage("OllamaChat: {} queued '{}' for {}. `.ollama status` shows how it ends.",
+                                 bot->GetName(), verb, asker->GetName());
+    else
+        handler->PSendSysMessage("OllamaChat: {} will not do '{}' for {}: {}.", bot->GetName(), verb,
+                                 asker->GetName(), reason);
+
     return true;
 }

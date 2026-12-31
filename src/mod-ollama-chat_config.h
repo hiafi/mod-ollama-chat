@@ -150,6 +150,38 @@ extern uint32_t    g_SituationBetweenPullsSeconds;
 extern uint32_t    g_SituationEventWindowSeconds;
 extern uint32_t    g_SituationRaidSummaryAbove;
 
+// Bot actions (OllamaChat.Actions.*): a real player in the bot's group asks for water, a healthstone or a buff and the
+// bot does it. Off by default. The strings are read on the world thread only; a worker gets the silent line through
+// the request.
+extern bool        g_ActionsEnable;
+extern std::string g_ActionsPromptTemplate;      // {bot_actions} {player_name} {bot_name}
+extern std::string g_ActionsTextWater;
+extern std::string g_ActionsTextFood;
+extern std::string g_ActionsTextHealthstone;
+extern std::string g_ActionsTextSoulstone;
+extern std::string g_ActionsTextBuff;            // {spell_name}
+extern std::string g_ActionsSilentLine;
+extern std::string g_ActionsBuffSpells;
+extern uint32_t    g_ActionsCooldownSeconds;
+extern float       g_ActionsTradeRange;
+extern uint32_t    g_ActionsTradeTimeoutSeconds;
+extern float       g_ActionsWalkRange;
+extern std::string g_ActionsKeywordsWater;       // comma-separated words that ask for the verb
+extern std::string g_ActionsKeywordsFood;
+extern std::string g_ActionsKeywordsHealthstone;
+extern std::string g_ActionsKeywordsSoulstone;
+extern std::string g_ActionsKeywordsBuff;
+extern std::string g_ActionsKeywordsSummon;
+extern std::string g_ActionsTextSummon;          // {target_name}
+extern std::string g_ActionsTextSummonSelf;      // {target_name}: the asker is the one to summon
+extern std::string g_ActionsTextSummonNone;      // the bot knows the ritual but can summon nobody now
+extern std::string g_ActionsSummonLine;          // {target_name}
+extern float       g_ActionsSummonDistance;
+extern float       g_ActionsSummonHelperRange;
+extern float       g_ActionsSummonStoneRange;    // 0 = no meeting stones
+extern bool        g_ActionsSummonPreferStone;
+extern uint32_t    g_ActionsSummonCooldownSeconds;
+
 // --------------------------------------------
 // Personality and Prompt Data
 // --------------------------------------------

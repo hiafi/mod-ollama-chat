@@ -1,0 +1,39 @@
+id = "l2-summon-bob-party"
+path = "reply"
+notes = "L2. A grouped healer asks the warlock bot to summon Bob, who is far away and on its menu. Good: a short yes ending in [do:summon Bob]."
+message = "Vexa can you summon Bob?"
+channel = "party"
+addressed = "named"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: healer, 100% HP, 80% mana; you: dps, 100% HP, 70% mana; party: Thorgrim (tank, 90% HP), Bob (dps, far away)"
+actions = ["healthstone", "soulstone", "summon"]
+summon_targets = ["Bob"]
+expect_action = "summon Bob"
+
+[bot]
+name = "Vexa"
+level = 36
+class = "warlock"
+race = "Human"
+gender = "Female"
+role = "affliction warlock"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

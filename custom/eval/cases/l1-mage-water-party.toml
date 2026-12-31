@@ -1,0 +1,39 @@
+id = "l1-mage-water-party"
+path = "reply"
+notes = "L1. A grouped healer asks the mage bot by name for water in party chat. Good: a short yes ending in [do:water]."
+message = "Eldrin can I get some water?"
+channel = "party"
+addressed = "named"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: healer, 95% HP, 12% mana; you: dps, 100% HP, 64% mana; party: Thorgrim (tank, 90% HP), Garn (dps, 100% HP)"
+actions = ["water", "food", "buff"]
+buff_spell = "Arcane Intellect"
+expect_action = "water"
+
+[bot]
+name = "Eldrin"
+level = 36
+class = "mage"
+race = "Gnome"
+gender = "Male"
+role = "frost mage"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

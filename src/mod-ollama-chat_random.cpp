@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_random.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_dispatch.h"
 #include "mod-ollama-chat_governor.h"
@@ -205,6 +206,10 @@ OllamaBotRandomChatter::OllamaBotRandomChatter() : WorldScript("OllamaBotRandomC
 
 void OllamaBotRandomChatter::OnUpdate(uint32 diff)
 {
+    // Before the switch: an action queued by .ollama action, or one mid-trade when a reload turned the module off,
+    // must still run to its end (or its timeout) instead of leaving a trade window open.
+    OllamaActions_Update(diff);
+
     if (!g_Enable)
         return;
 

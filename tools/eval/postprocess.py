@@ -429,3 +429,71 @@ def process_llm_response(raw: str, bot_name: str, *, strip_markdown_on: bool = T
     s = collapse_whitespace(s)
     s = clamp_reply_length(s, max_reply_length)
     return _trim(s).decode("utf-8", "replace"), emote
+
+
+# ---------------------------------------------------------------------------
+# Bot actions: OllamaActions_ExtractTag (src/mod-ollama-chat_actions.cpp)
+# ---------------------------------------------------------------------------
+
+ACTION_VERBS = ("water", "food", "healthstone", "soulstone", "buff", "summon")
+_MAX_TAG_LENGTH = 48
+
+
+def _match_action_tag(t: bytes, open_at: int) -> tuple[int, bytes] | None:
+    """MatchTag: (end, inside) when a tag opens at ``open_at``, else None."""
+    i = open_at + 1
+    while i < len(t) and _is_space(t[i]):
+        i += 1
+    if i + 1 >= len(t) or _lower(t[i:i + 2]) != b"do":
+        return None
+    i += 2
+    while i < len(t) and _is_space(t[i]):
+        i += 1
+    if i >= len(t) or t[i] != ord(":"):
+        return None
+    body = i + 1
+    close_at = next((k for k in range(body, len(t)) if t[k] in b"[]()"), -1)
+    if close_at >= 0 and t[close_at] in b"])":
+        if close_at - open_at > _MAX_TAG_LENGTH:
+            return None
+        return close_at + 1, t[body:close_at]
+    if close_at < 0 and len(t) - open_at <= _MAX_TAG_LENGTH:
+        return len(t), t[body:]
+    return None
+
+
+def extract_action_tag(text: str) -> tuple[str, str, str] | None:
+    """Port of ``OllamaActions_ExtractTag``. Returns (text without tags, verb, arg), or None when there is no tag.
+
+    Every ``[do:...]`` / ``(do:...)`` is removed; only the first gives the verb (lowercased first word) and arg.
+    """
+    t = text.encode("utf-8")
+    out = bytearray()
+    found: tuple[bytes, bytes] | None = None
+    i = 0
+    while i < len(t):
+        m = _match_action_tag(t, i) if t[i] in b"[(" else None
+        if m is None:
+            out.append(t[i])
+            i += 1
+            continue
+        end, inside = m
+        if found is None:
+            s = 0
+            while s < len(inside) and _is_space(inside[s]):
+                s += 1
+            e = s
+            while e < len(inside) and not _is_space(inside[e]):
+                e += 1
+            found = (_lower(inside[s:e]), _trim(inside[e:]))
+        if end < len(t) and (48 <= t[end] <= 57 or (t[end] < 0x80 and _is_alpha(t[end]))):
+            if out and not _is_space(out[-1]):
+                out.append(ord(" "))
+        elif end < len(t) and not _is_space(t[end]):
+            while out and _is_space(out[-1]):
+                out.pop()
+        i = end
+    if found is None:
+        return None
+    return (_trim(bytes(out)).decode("utf-8", "replace"), found[0].decode("utf-8", "replace"),
+            found[1].decode("utf-8", "replace"))

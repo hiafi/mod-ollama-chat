@@ -1,0 +1,39 @@
+id = "l1-buff-whisper"
+path = "reply"
+notes = "L1. A grouped warrior whispers the priest bot for a buff. Good: a short yes ending in [do:buff]."
+message = "can I get a buff?"
+channel = "whisper"
+addressed = "open"
+situation = "in Razorfen Downs; between pulls; speaker Lilia: dps, 100% HP; you: dps, 100% HP, 90% mana; party: Thorgrim (tank, 90% HP), Garn (dps, 100% HP)"
+actions = ["buff"]
+buff_spell = "Power Word: Fortitude"
+expect_action = "buff"
+
+[bot]
+name = "Brother Aldo"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Male"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "Razorfen Downs"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "warrior"
+race = "Human"
+gender = "Female"
+role = "fury warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

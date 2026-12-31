@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_config.h"
+#include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_sentiment.h"
 #include "mod-ollama-chat_expression.h"
 #include "mod-ollama-chat_handler.h"
@@ -326,6 +327,35 @@ bool        g_SituationEnabled              = false;
 uint32_t    g_SituationBetweenPullsSeconds  = 90;
 uint32_t    g_SituationEventWindowSeconds   = 90;
 uint32_t    g_SituationRaidSummaryAbove     = 5;
+
+bool        g_ActionsEnable                 = false;
+std::string g_ActionsPromptTemplate;
+std::string g_ActionsTextWater;
+std::string g_ActionsTextFood;
+std::string g_ActionsTextHealthstone;
+std::string g_ActionsTextSoulstone;
+std::string g_ActionsTextBuff;
+std::string g_ActionsSilentLine;
+std::string g_ActionsBuffSpells;
+uint32_t    g_ActionsCooldownSeconds        = 60;
+float       g_ActionsTradeRange             = 10.0f;
+uint32_t    g_ActionsTradeTimeoutSeconds    = 30;
+float       g_ActionsWalkRange              = 40.0f;
+std::string g_ActionsKeywordsWater;
+std::string g_ActionsKeywordsFood;
+std::string g_ActionsKeywordsHealthstone;
+std::string g_ActionsKeywordsSoulstone;
+std::string g_ActionsKeywordsBuff;
+std::string g_ActionsKeywordsSummon;
+std::string g_ActionsTextSummon;
+std::string g_ActionsTextSummonSelf;
+std::string g_ActionsTextSummonNone;
+std::string g_ActionsSummonLine;
+float       g_ActionsSummonDistance         = 100.0f;
+float       g_ActionsSummonHelperRange      = 30.0f;
+float       g_ActionsSummonStoneRange       = 40.0f;
+bool        g_ActionsSummonPreferStone      = true;
+uint32_t    g_ActionsSummonCooldownSeconds  = 30;
 
 // --------------------------------------------
 // Personality and Prompt Data
@@ -756,6 +786,57 @@ void LoadOllamaChatConfig()
     g_SituationBetweenPullsSeconds    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Situation.BetweenPullsSeconds", 90);
     g_SituationEventWindowSeconds     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Situation.EventWindowSeconds", 90);
     g_SituationRaidSummaryAbove       = sConfigMgr->GetOption<uint32_t>("OllamaChat.Situation.RaidSummaryAbove", 5);
+
+    g_ActionsEnable                   = sConfigMgr->GetOption<bool>("OllamaChat.Actions.Enable", false);
+    g_ActionsPromptTemplate           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.PromptTemplate",
+        " You can do these things for {player_name} right now: {bot_actions}. If they ask you for one of them, "
+        "reply with a short line and end it with that tag. Use a tag only when asked, and at most one.");
+    g_ActionsTextWater                = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Water",
+        "conjure water and trade it to them");
+    g_ActionsTextFood                 = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Food",
+        "conjure food and trade it to them");
+    g_ActionsTextHealthstone          = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Healthstone",
+        "make a healthstone and trade it to them");
+    g_ActionsTextSoulstone            = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Soulstone",
+        "put a soulstone on them");
+    g_ActionsTextBuff                 = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Buff",
+        "cast {spell_name} on them");
+    g_ActionsSilentLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SilentLine",
+        "here you go");
+    g_ActionsBuffSpells               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.BuffSpells",
+        "Power Word: Fortitude,Mark of the Wild,Arcane Intellect,Blessing of Kings,Blessing of Wisdom,"
+        "Blessing of Might,Divine Spirit,Shadow Protection,Thorns");
+    g_ActionsCooldownSeconds          = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.CooldownSeconds", 60);
+    g_ActionsTradeRange               = sConfigMgr->GetOption<float>("OllamaChat.Actions.TradeRange", 10.0f);
+    g_ActionsTradeTimeoutSeconds      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.TradeTimeoutSeconds", 30);
+    g_ActionsWalkRange                = sConfigMgr->GetOption<float>("OllamaChat.Actions.WalkRange", 40.0f);
+    g_ActionsKeywordsWater            = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Water",
+        "water,drink,mana,thirsty");
+    g_ActionsKeywordsFood             = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Food",
+        "food,hungry");
+    g_ActionsKeywordsHealthstone      = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Healthstone",
+        "healthstone,hs,lock candy");
+    g_ActionsKeywordsSoulstone        = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Soulstone",
+        "soulstone,ss");
+    g_ActionsKeywordsBuff             = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Buff",
+        "buff,int,fort,motw,mark,kings,might,wisdom");
+    g_ActionsKeywordsSummon           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Keywords.Summon",
+        "summon,summ,sum me,port me");
+    g_ActionsTextSummon               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.Summon",
+        "summon {target_name} here");
+    g_ActionsTextSummonSelf           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonSelf",
+        "summon you here");
+    g_ActionsTextSummonNone           = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.Text.SummonNone",
+        "You know Ritual of Summoning, but cannot summon anyone right now.");
+    g_ActionsSummonLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonLine",
+        "summon's up for {target_name}");
+    g_ActionsSummonDistance           = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonDistance", 100.0f);
+    g_ActionsSummonHelperRange        = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonHelperRange", 30.0f);
+    g_ActionsSummonStoneRange         = sConfigMgr->GetOption<float>("OllamaChat.Actions.SummonStoneRange", 40.0f);
+    g_ActionsSummonPreferStone        = sConfigMgr->GetOption<bool>("OllamaChat.Actions.SummonPreferStone", true);
+    g_ActionsSummonCooldownSeconds    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Actions.SummonCooldownSeconds",
+        30);
+    OllamaActions_InvalidateCache();
 
     g_DefaultPersonalityPrompt        = sConfigMgr->GetOption<std::string>("OllamaChat.DefaultPersonalityPrompt", "");
 

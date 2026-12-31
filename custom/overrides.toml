@@ -180,3 +180,18 @@ of guessing): {rag_info}
 "OllamaChat.Addressed.Conversation" = "You are already talking with them."
 # One bare word such as mana is a callout, not a question; do not look it up (it retrieved the quest Mana Surges).
 "OllamaChat.RAGMinQueryWords" = 2
+
+# ---------------------------------------------------------------------------------------------------
+# L1 bot actions (.agents/plans/llm-bot-commands). A real player in a bot's group can ask it, in party or raid chat or a
+# whisper, for water, food, a healthstone, a soulstone or a buff; the prompt lists what the bot can do right now and
+# the reply carries a [do:verb] tag that the module acts on. Needs the L1 worldserver build
+# (src/mod-ollama-chat_actions.cpp).
+# ---------------------------------------------------------------------------------------------------
+
+"OllamaChat.Actions.Enable" = 1
+# The rule: a need said out loud (oom, need a healthstone) is a request too; chatter never gets a tag.
+"OllamaChat.Actions.PromptTemplate" = """
+ You can do these things for {player_name} right now: {bot_actions}. If they ask you for one of them, or say they
+need what it gives, reply with a short line and end it with that tag; the game then does it. Never use a tag for
+anything else, and use at most one.
+"""

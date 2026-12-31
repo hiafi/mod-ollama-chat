@@ -48,6 +48,17 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
   format (see `src/mod-ollama-chat_situation.cpp`); the config's `SituationTemplate` wraps it, and an empty template or
   an empty `situation` gives an empty `{situation}`. Defaults, so older cases render as before: `channel = "say"`,
   `addressed = "open"`, `situation = ""`.
+* Bot actions (reply path, `Actions.Enable = 1`): `actions` lists the verbs the live checks would leave on the menu
+  (`water`, `food`, `healthstone`, `soulstone`, `buff`; class, spell, reagents, range and cooldowns are not
+  re-checked here), `buff_spell` names the buff a `buff` entry casts, `summon_targets` lists the names a `summon` entry offers
+  (one `[do:summon <name>]` each, at most four; the player's own name renders with `Actions.Text.SummonSelf`;
+  `expect_action = "summon Bob"` matches the name case-insensitively), `ritual_known = true` adds
+  `Actions.Text.SummonNone` when `summon` is not in `actions` and the message matches `Actions.Keywords.Summon`, and `same_group = false` marks a speaker outside
+  the bot's group (no menu, as in the module). The menu is only built for `party`, `raid` and `whisper`.
+  `expect_action` is the verb the reply should tag, `""` for no tag, or a list of acceptable answers
+  (`["", "healthstone"]`); the report then shows each sample's tag and the hit rates. As in the module, think tags
+  are stripped before the tag is read, and a tag for a verb that is not in `actions` does not act. Bot selection
+  (which bot of a party answers, `Actions.Keywords.*`) is not modeled: every case is one bot's prompt.
 * Every value a placeholder needs comes from the case; a missing one is an error naming the case and the
   placeholder. Only the fields the effective templates actually use are required.
 * `role` and `class`/`race` are the strings the module would print ("holy priest", "Night Elf" - race is Title Case, as the server sends it).
@@ -115,6 +126,7 @@ A table without `prompt`, with an unknown field, or with a non-string prompt is 
 | channel and addressing phrases | `ChatChannelPhrase`, `AddressedPhrase` in `src/mod-ollama-chat_handler.cpp` |
 | situation wrapper | `Situation_Build` in `src/mod-ollama-chat_situation.cpp` (the line itself comes from the case) |
 | skip token | `ApplySkipToken` in `src/mod-ollama-chat_response.cpp`, called from `RunChatTask` in `src/mod-ollama-chat_dispatch.cpp` |
+| action menu and tag | `OllamaActions_BuildPromptSection`, `OllamaActions_ExtractTag` in `src/mod-ollama-chat_actions.cpp`; the tag comes out in `RunChatTask` before the clean-up, and a tag-only reply says `Actions.SilentLine` |
 | reply clean-up | `ProcessLlmResponse` (think tags, gesture tags, markdown, quotes, speaker prefix, unicode, length) |
 
 Provider status: **anthropic** was run against the live API; **ollama** and **openai** follow the C++ but are untested here.

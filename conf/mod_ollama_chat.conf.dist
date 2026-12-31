@@ -720,6 +720,175 @@ OllamaChat.Situation.EventWindowSeconds = 90
 OllamaChat.Situation.RaidSummaryAbove = 5
 
 # --------------------------------------------
+# BOT ACTIONS
+# --------------------------------------------
+
+# OllamaChat.Actions.Enable
+#     Description: Lets a bot act on what a real player asks it for in chat: conjure water or food and trade it over,
+#                  make a healthstone and trade it, put a soulstone on them, buff them, or summon a group member
+#                  at a meeting stone or with Ritual of Summoning (other bots of the group help). Only a real (non-bot)
+#                  player in the bot's own group can ask, in party or raid chat or in a whisper to the bot. The reply
+#                  prompt then carries a short menu (Actions.PromptTemplate) of the things this bot can do for them
+#                  right now: it knows the spell, has the mana and reagents (or already holds the item), is out of
+#                  combat and in range, and the action is not on cooldown. The model may end its line with one tag
+#                  such as [do:water]; the tag is never said in chat. Everything is checked again when the reply
+#                  arrives, and the line is said without the action if anything changed. Items are handed over in a
+#                  trade window the bot opens: the player accepts the request, and then the trade.
+#                  With no menu (feature off, the speaker is a bot or not grouped, another channel, nothing to offer)
+#                  the prompt is exactly as it is without this feature (one exception: Actions.Text.SummonNone).
+#                  `.ollama action` runs an action without the model, and works with this off; `.ollama status`
+#                  counts them.
+#                  A request that names no bot in party or raid chat goes to a bot that can do it, when one can
+#                  (Actions.Keywords.*). A tag only counts for an action that was on the bot's menu.
+#                  While an action runs, the bot's own AI is paused (it stops following, dismounts and leaves a form
+#                  that blocks the cast); it walks over to the asker first if needed (Actions.WalkRange). The
+#                  pause is not absolute: when a fight starts nearby the bot wakes up to join it, and that ends the
+#                  action. A bot on a flight, on a vehicle or being teleported does nothing. If the
+#                  player opens a trade with the bot first, the bot uses it. If the player changes the trade window,
+#                  the bot accepts again.
+#                  Needs mod-playerbots trading on: with Playerbots.EnableRandomBotTrading = 0 a random bot cancels
+#                  every trade window it is in.
+#     Default:     0 (off)
+OllamaChat.Actions.Enable = 0
+
+# OllamaChat.Actions.PromptTemplate
+#     Description: Appended to the reply prompt when the bot has something to offer. {bot_actions} is the menu, one
+#                  entry per action separated by '; ', each its tag and its Actions.Text.* line (for example
+#                  "[do:water] conjure water and trade it to them; [do:buff] cast Arcane Intellect on them").
+#     Placeholders (named): {bot_actions} {player_name} {bot_name}
+#     Default:     " You can do these things for {player_name} right now: {bot_actions}. If they ask you for one of
+#                  them, reply with a short line and end it with that tag. Use a tag only when asked, and at most one."
+OllamaChat.Actions.PromptTemplate = " You can do these things for {player_name} right now: {bot_actions}. If they ask you for one of them, reply with a short line and end it with that tag. Use a tag only when asked, and at most one."
+
+# OllamaChat.Actions.Text.*
+#     Description: How each action is described in the menu, after its tag. An empty text takes that action off the
+#                  menu (the bot never offers it). Text.Buff may name the spell the bot would cast with {spell_name};
+#                  the others are used as written.
+#       water        conjure water and trade it          (mage: Conjure Refreshment or Conjure Water)
+#       food         conjure food and trade it           (mage: Conjure Refreshment or Conjure Food)
+#       healthstone  make a healthstone and trade it     (warlock: Create Healthstone, or one it already holds)
+#       soulstone    put a soulstone on the asker        (warlock: Create Soulstone, or one it already holds)
+#       buff         cast a buff on the asker            (any class: the first of Actions.BuffSpells it can give)
+#       summon       summon a group member               (any class at a meeting stone, a warlock anywhere with
+#                    Ritual of Summoning; see Actions.Summon*)
+#                    Text.Summon is listed once per group member who can be summoned, as [do:summon <name>], and
+#                    names them with {target_name}. Text.SummonSelf replaces it when that member is the one asking.
+#                    Text.SummonNone is not a menu entry: when a line asks for a summon (Actions.Keywords.Summon)
+#                    and a bot that knows Ritual of Summoning has no summon on its menu (nobody to summon, no
+#                    helpers, on cooldown), this sentence is added to its prompt, so it does not claim that it
+#                    cannot summon at all. Empty: nothing is added.
+OllamaChat.Actions.Text.Water = "conjure water and trade it to them"
+OllamaChat.Actions.Text.Food = "conjure food and trade it to them"
+OllamaChat.Actions.Text.Healthstone = "make a healthstone and trade it to them"
+OllamaChat.Actions.Text.Soulstone = "put a soulstone on them"
+OllamaChat.Actions.Text.Buff = "cast {spell_name} on them"
+OllamaChat.Actions.Text.Summon = "summon {target_name} here"
+OllamaChat.Actions.Text.SummonSelf = "summon you here"
+OllamaChat.Actions.Text.SummonNone = "You know Ritual of Summoning, but cannot summon anyone right now."
+
+# OllamaChat.Actions.SilentLine
+#     Description: What the bot says when its reply was only the tag. Empty: it acts without a word.
+#     Default:     "here you go"
+OllamaChat.Actions.SilentLine = "here you go"
+
+# OllamaChat.Actions.BuffSpells
+#     Description: The buffs a bot may give for [do:buff], by spell name (English), comma-separated, in order of
+#                  preference. The bot gives the first one it knows and can cast now, that the asker does not already
+#                  have (any rank, or one it would not stack with), and that the asker can use (intellect, spirit and
+#                  mana regeneration only go to mana users). The bot's best rank is cast, on the asker.
+#     Default:     "Power Word: Fortitude,Mark of the Wild,Arcane Intellect,Blessing of Kings,Blessing of Wisdom,
+#                  Blessing of Might,Divine Spirit,Shadow Protection,Thorns"
+OllamaChat.Actions.BuffSpells = "Power Word: Fortitude,Mark of the Wild,Arcane Intellect,Blessing of Kings,Blessing of Wisdom,Blessing of Might,Divine Spirit,Shadow Protection,Thorns"
+
+# OllamaChat.Actions.CooldownSeconds
+#     Description: After a bot starts an action for someone, it does not offer or do the same action for the same
+#                  person again for this many seconds. The cooldown starts when the action starts, not when the tag
+#                  is written. It is kept in memory only: it clears when the asker logs out.
+#     Default:     60
+OllamaChat.Actions.CooldownSeconds = 60
+
+# OllamaChat.Actions.TradeRange
+#     Description: How close (in yards) the bot must be to the asker to hand over an item. The game's own trade
+#                  distance (11.11 yards) is the ceiling. A bot further away walks over first (Actions.WalkRange).
+#     Default:     10
+OllamaChat.Actions.TradeRange = 10
+
+# OllamaChat.Actions.TradeTimeoutSeconds
+#     Description: How long the bot waits for the player to accept its trade request, and then the trade itself,
+#                  before it cancels. At least 5.
+#     Default:     30
+OllamaChat.Actions.TradeTimeoutSeconds = 30
+
+# OllamaChat.Actions.WalkRange
+#     Description: A bot offers an action to an asker up to this many yards away, and walks over to them first when
+#                  they are out of trade or spell range (or out of sight). It gives up if it cannot get there in 20
+#                  seconds. 0: the bot only acts from where it stands.
+#     Default:     40
+OllamaChat.Actions.WalkRange = 40
+
+# OllamaChat.Actions.Keywords.*
+#     Description: Words (comma-separated, any case, a plural s also matches) that make a party or raid line a request
+#                  for that action. When such a line names no bot, the bot picked to answer is one whose menu offers
+#                  the action, if any bot's does; otherwise the usual pick. Empty: that action does not steer the pick
+#                  (and, for Summon, Actions.Text.SummonNone is never added).
+#                  The pick only runs when a bot may answer at all: with the reply chance for that channel and
+#                  DirectAddressReplyChance both 0, nobody does.
+#     Default:     see below
+OllamaChat.Actions.Keywords.Water = "water,drink,mana,thirsty"
+OllamaChat.Actions.Keywords.Food = "food,hungry"
+OllamaChat.Actions.Keywords.Healthstone = "healthstone,hs,lock candy"
+OllamaChat.Actions.Keywords.Soulstone = "soulstone,ss"
+OllamaChat.Actions.Keywords.Buff = "buff,int,fort,motw,mark,kings,might,wisdom"
+OllamaChat.Actions.Keywords.Summon = "summon,summ,sum me,port me"
+
+# OllamaChat.Actions.SummonDistance
+#     Description: How far away a group member must be before a bot offers to summon them, in yards; someone on
+#                  another map always counts as far. They must also be online, alive, out of combat, with no summon
+#                  waiting, and allowed into the bot's instance. The menu lists up to four such names.
+#                  There are two ways to summon. Both take a helper bot, and a real player may click a portal in a
+#                  helper's place.
+#                  - At a meeting stone (Actions.SummonStoneRange), a bot of any class targets the player and clicks
+#                    the stone, and one helper clicks the portal that opens.
+#                  - Anywhere else, a warlock casts Ritual of Summoning and two helpers click its portal. That leaves
+#                    a summoning portal, which is then used like a meeting stone.
+#                  The player gets the summon request, and accepting it is up to them. A bot accepts at once, so a
+#                  bot that is with the asker is never summoned to a bot that is not.
+#     Default:     100
+OllamaChat.Actions.SummonDistance = 100
+
+# OllamaChat.Actions.SummonHelperRange
+#     Description: How close (in yards) to the summoning bot the helper bots must be: alive, out of combat and not
+#                  busy with another action. They are reserved until the summon has gone out.
+#     Default:     30
+OllamaChat.Actions.SummonHelperRange = 30
+
+# OllamaChat.Actions.SummonStoneRange
+#     Description: A bot of any class can summon when a meeting stone stands within this many yards; it walks there
+#                  first. The bot and the one summoned must have the level the stone asks for. 0: meeting stones are
+#                  not used, and only warlocks summon.
+#     Default:     40
+OllamaChat.Actions.SummonStoneRange = 40
+
+# OllamaChat.Actions.SummonPreferStone
+#     Description: What a warlock does when it could use either: 1 = the meeting stone (one helper, and the ritual's
+#                  2 minute cooldown is not spent), 0 = Ritual of Summoning.
+#     Default:     1
+OllamaChat.Actions.SummonPreferStone = 1
+
+# OllamaChat.Actions.SummonCooldownSeconds
+#     Description: Actions.CooldownSeconds for summon (per bot, asker and action). The ritual spell keeps its own
+#                  cooldown: a ritual that is interrupted gets it back, but once the ritual has made its summoning
+#                  portal the cooldown stays, even if the summon then fails.
+#     Default:     30
+OllamaChat.Actions.SummonCooldownSeconds = 30
+
+# OllamaChat.Actions.SummonLine
+#     Description: What the bot says in party or raid chat when the summon request has gone out. {target_name}
+#                  is who was summoned. Empty: nothing.
+#     Default:     "summon's up for {target_name}"
+OllamaChat.Actions.SummonLine = "summon's up for {target_name}"
+
+# --------------------------------------------
 # ENVIRONMENTAL/CONTEXTUAL TEMPLATES
 # --------------------------------------------
 

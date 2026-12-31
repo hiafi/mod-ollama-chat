@@ -2,8 +2,9 @@
 #define MOD_OLLAMA_CHAT_HANDLER_H
 
 #include "ScriptMgr.h"
-#include <string>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 class Channel;
 class Player;
@@ -40,14 +41,22 @@ void DeleteBotConversationHistoryFromDB(uint64_t botGuid);
 void AppendBotConversation(uint64_t botGuid, uint64_t playerGuid,
                            const std::string& playerMessage, const std::string& botReply);
 
+// What the action menu in a prompt offered (OllamaChat.Actions.*).
+struct OllamaActionOffer
+{
+    uint32_t verbs = 0;                     // a bit mask; 0 = no menu
+    std::vector<std::string> summonNames;   // whom the menu offered to summon
+};
+
 // Prompt builders. World thread only -- they read live world state.
 // `source`, `channelName`, `named` and `inConversation` say where the line was said, whether it named this bot and
 // whether the bot is already talking with the speaker; they fill {chat_channel} and {addressed} in
-// ChatPromptTemplate.
+// ChatPromptTemplate. `outActionsOffered`, when given, gets what is on the action menu the prompt carries, so the
+// worker takes [do:...] tags out of the reply and delivery acts only on what was offered.
 std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* player,
                               ChatChannelSourceLocal source = SRC_SAY_LOCAL,
                               std::string const& channelName = std::string(), bool named = false,
-                              bool inConversation = false);
+                              bool inConversation = false, OllamaActionOffer* outActionsOffered = nullptr);
 std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textEmote);
 
 // Bounded, distance-sorted snapshot helpers used by the prompt builders and
