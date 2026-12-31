@@ -287,6 +287,9 @@ struct OllamaOpenerConfig
     uint32_t channelSilenceMax = 900;
     uint32_t interestChance    = 50;    // percent
 
+    std::vector<std::string> greetings;         // a line of these does not use up the first opener of a run
+    std::vector<std::string> greetingFillers;
+
     std::string promptTemplate;
     std::vector<std::string> askPlayer;
     std::vector<std::string> askRun;
