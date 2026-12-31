@@ -856,7 +856,8 @@ OllamaChat.Actions.Keywords.Summon = "summon,summ,sum me,port me"
 #                  The clicks come from helper bots that are free. For what is missing, the bot asks real players nearby
 #                  by name (Actions.SummonRitualLine, Actions.SummonClickLine) and waits a minute; the ritual also works
 #                  with two players and no helper bot. It asks once more when a click is lost or someone goes away,
-#                  and stops when there are not enough people left.
+#                  and stops when there are not enough people left. A player also takes the place of a helper bot
+#                  that dies or gets into a fight on the way.
 #                  Any group member may click a portal in a helper's place.
 #                  Note: playerbots teleports a player's own bots to them when they click such a portal with nobody
 #                  targeted (with one of their bots targeted: only that one).
@@ -868,7 +869,7 @@ OllamaChat.Actions.SummonDistance = 100
 # OllamaChat.Actions.SummonHelperRange
 #     Description: How close (in yards) to the summoning bot the helper bots must be: alive, out of combat and not
 #                  busy with another action. They are reserved until the summon has gone out. Also how close a real player
-#                  must be to be asked for a click: to the bot for its ritual, else to the stone or portal.
+#                  must be to be asked for a click: to the bot, or to the stone or portal it uses.
 #     Default:     30
 OllamaChat.Actions.SummonHelperRange = 30
 
