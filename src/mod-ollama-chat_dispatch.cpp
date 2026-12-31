@@ -418,6 +418,10 @@ namespace
         if (c.text.empty())
             return;
 
+        // An opener that comes too late, into a conversation or a fight, is dropped.
+        if (!OllamaRooms_MayDeliver(c.request, bot))
+            return;
+
         // Direct address: the bot owes this person an answer, so it skips the
         // suppressions that exist to pace ambient chatter. Decided at submit
         // time in ProcessChat, where the Group was live to consult.
@@ -461,6 +465,7 @@ namespace
         }
 
         Governor_RecordUtterance(botGuid, c.request.scopeKey, c.text);
+        OllamaRooms_NoteBotLine(c.request, c.text);
         ++g_totalDelivered;
 
         // This bot is now in a conversation with whoever it just answered, so

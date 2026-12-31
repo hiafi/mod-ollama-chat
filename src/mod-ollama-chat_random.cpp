@@ -6,6 +6,7 @@
 #include "mod-ollama-chat_handler.h"
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_roleplay.h"
+#include "mod-ollama-chat_rooms.h"
 #include "mod-ollama-chat_sentiment.h"
 #include "mod-ollama-chat_style.h"
 #include "mod-ollama-chat_memory.h"
@@ -69,6 +70,10 @@ namespace
         // spend a generation talking to five other bots.
         if (bot->GetGroup() && !g_DisableForParty && OllamaGroupHasRealPlayer(bot))
         {
+            // Openers take the place of one-liners in a group.
+            if (g_Opener.enable && g_Opener.inParty)
+                return false;
+
             outSource = SRC_PARTY_LOCAL;
             return true;
         }
@@ -219,6 +224,7 @@ void OllamaBotRandomChatter::OnUpdate(uint32 diff)
     // early, because pending replies still have to be delivered even when
     // random chatter itself is switched off.
     OllamaDispatch_Update(diff);
+    OllamaRooms_Update(diff);
 
     static uint32 maintenanceTimer = 0;
     if (maintenanceTimer <= diff)
@@ -362,13 +368,9 @@ void OllamaBotRandomChatter::HandleRandomChatter()
             continue;
         }
 
-        // Same inputs the reply path uses, so ambient lines and replies in the
+        // Same key as the reply path, so ambient lines and replies in the
         // same channel share one cooldown, rate limit and repetition history.
-        const std::string scopeKey = Governor_MakeScopeKey(
-            ChatChannelSourceLocalStr[source],
-            channelId, channelName,
-            source == SRC_GUILD_LOCAL ? bot->GetGuildId() : 0,
-            bot->GetZoneId());
+        const std::string scopeKey = OllamaScopeKey(bot, source, channelId, channelName);
 
         if (!Governor_CanSend(bot->GetGUID(), scopeKey))
         {
@@ -394,6 +396,7 @@ void OllamaBotRandomChatter::HandleRandomChatter()
         request.prompt      = std::move(prompt);
         request.botName     = bot->GetName();
         request.kind        = OllamaRequestKind::RandomChatter;
+        request.role        = OllamaLineRole::Ambient;
         request.triggerBotReplies = true;
 
         if (OllamaDispatch_Submit(std::move(request)))

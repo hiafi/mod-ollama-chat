@@ -372,6 +372,12 @@ std::string g_PersonalityInterestTemplate;
 // --------------------------------------------
 // Length hint
 // --------------------------------------------
+OllamaRoomLinesConfig g_RoomLines;
+OllamaOpenerConfig    g_Opener;
+OllamaReactionConfig  g_Reaction;
+std::string           g_AddressedAfterOpener;
+std::string           g_ChatHistoryOpenerTemplate;
+bool                  g_EventChatterSay = true;
 bool                g_LengthHintEnable = false;
 OllamaLengthWeights g_LengthHintReply;
 OllamaLengthWeights g_LengthHintOpener;
@@ -1142,6 +1148,41 @@ void LoadOllamaChatConfig()
 
     LoadPersonalityTemplatesFromDB();
 
+    g_RoomLines.remember     = sConfigMgr->GetOption<bool>("OllamaChat.RoomLines.Remember", false);
+    g_RoomLines.answerWindow = sConfigMgr->GetOption<uint32_t>("OllamaChat.RoomLines.AnswerWindow", 180);
+    g_RoomLines.followTurns  = sConfigMgr->GetOption<uint32_t>("OllamaChat.RoomLines.FollowTurns", 3);
+    g_AddressedAfterOpener   = sConfigMgr->GetOption<std::string>("OllamaChat.Addressed.AfterOpener", "");
+    g_ChatHistoryOpenerTemplate = sConfigMgr->GetOption<std::string>("OllamaChat.ChatHistoryOpenerTemplate", "");
+    g_EventChatterSay        = sConfigMgr->GetOption<bool>("OllamaChat.EventChatterSay", true);
+
+    g_Opener.enable            = sConfigMgr->GetOption<bool>("OllamaChat.Opener.Enable", false);
+    g_Opener.inParty           = sConfigMgr->GetOption<bool>("OllamaChat.Opener.InParty", true);
+    g_Opener.inGeneral         = sConfigMgr->GetOption<bool>("OllamaChat.Opener.InGeneral", true);
+    g_Opener.inGuild           = sConfigMgr->GetOption<bool>("OllamaChat.Opener.InGuild", true);
+    g_Opener.firstDelayMin     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.FirstDelayMin", 30);
+    g_Opener.firstDelayMax     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.FirstDelayMax", 90);
+    g_Opener.quietGap          = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.QuietGap", 30);
+    g_Opener.silenceMin        = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.SilenceMin", 300);
+    g_Opener.silenceMax        = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.SilenceMax", 480);
+    g_Opener.channelSilenceMin = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.ChannelSilenceMin", 600);
+    g_Opener.channelSilenceMax = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.ChannelSilenceMax", 900);
+    g_Opener.interestChance    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.InterestChance", 50);
+    g_Opener.promptTemplate    = sConfigMgr->GetOption<std::string>("OllamaChat.Opener.PromptTemplate", "");
+
+    g_Reaction.enable          = sConfigMgr->GetOption<bool>("OllamaChat.Reaction.Enable", false);
+    g_Reaction.chanceWipe      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceWipe", 100);
+    g_Reaction.chanceBoss      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceBoss", 80);
+    g_Reaction.chanceDeath     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceDeath", 50);
+    g_Reaction.chanceLoot      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceLoot", 50);
+    g_Reaction.chanceOther     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceOther", 25);
+    g_Reaction.secondChance    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.SecondChance", 25);
+    g_Reaction.expireSeconds   = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ExpireSeconds", 30);
+    g_Reaction.cooldownSeconds = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.CooldownSeconds", 15);
+    g_Reaction.openerHold      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.OpenerHoldSeconds", 120);
+    g_Reaction.promptTemplate  = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.PromptTemplate", "");
+    g_Reaction.alsoTemplate    = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.AlsoTemplate", "");
+    g_Reaction.secondTemplate  = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.SecondTemplate", "");
+
     // Loads the environment random chatter message templates for each type.
     // Each config option is a pipe-separated list of string templates,
     // using {} as a placeholder for named substitutions.
@@ -1163,6 +1204,17 @@ void LoadOllamaChatConfig()
             return defaults;
         return result;
     };
+
+    g_Opener.askPlayer          = LoadEnvCommentVector("OllamaChat.Opener.AskPlayer");
+    g_Opener.askRun             = LoadEnvCommentVector("OllamaChat.Opener.AskRun");
+    g_Opener.askWorld           = LoadEnvCommentVector("OllamaChat.Opener.AskWorld");
+    g_Opener.askQuest           = LoadEnvCommentVector("OllamaChat.Opener.AskQuest");
+    g_Opener.askRecent          = LoadEnvCommentVector("OllamaChat.Opener.AskRecent");
+    g_Opener.followUp           = LoadEnvCommentVector("OllamaChat.Opener.FollowUp");
+    g_Opener.general            = LoadEnvCommentVector("OllamaChat.Opener.General");
+    g_Opener.generalQuest       = LoadEnvCommentVector("OllamaChat.Opener.GeneralQuest");
+    g_Opener.guild              = LoadEnvCommentVector("OllamaChat.Opener.Guild");
+    g_Opener.guildNews          = LoadEnvCommentVector("OllamaChat.Opener.GuildNews");
 
     g_EnvCommentCreature        = LoadEnvCommentVector("OllamaChat.EnvCommentCreature", { "" });
     g_EnvCommentGameObject      = LoadEnvCommentVector("OllamaChat.EnvCommentGameObject", { "" });

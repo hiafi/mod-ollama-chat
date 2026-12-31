@@ -221,6 +221,70 @@ extern std::string         g_LengthHintShortText;
 extern std::string         g_LengthHintMediumText;
 extern std::string         g_LengthHintLongText;
 
+// --------------------------------------------
+// Lines said to the room (OllamaChat.RoomLines.*, .Opener.*, .Reaction.*; see mod-ollama-chat_rooms.h)
+// --------------------------------------------
+struct OllamaRoomLinesConfig
+{
+    bool     remember     = false;
+    uint32_t answerWindow = 180;    // seconds
+    uint32_t followTurns  = 3;
+};
+extern OllamaRoomLinesConfig g_RoomLines;
+
+// The strings are read on the world thread only; script hooks on a map thread read the plain values.
+struct OllamaOpenerConfig
+{
+    bool     enable            = false;
+    bool     inParty           = true;
+    bool     inGeneral         = true;
+    bool     inGuild           = true;
+    uint32_t firstDelayMin     = 30;    // seconds, all of them
+    uint32_t firstDelayMax     = 90;
+    uint32_t quietGap          = 30;
+    uint32_t silenceMin        = 300;
+    uint32_t silenceMax        = 480;
+    uint32_t channelSilenceMin = 600;
+    uint32_t channelSilenceMax = 900;
+    uint32_t interestChance    = 50;    // percent
+
+    std::string promptTemplate;
+    std::vector<std::string> askPlayer;
+    std::vector<std::string> askRun;
+    std::vector<std::string> askWorld;
+    std::vector<std::string> askQuest;
+    std::vector<std::string> askRecent;
+    std::vector<std::string> followUp;
+    std::vector<std::string> general;
+    std::vector<std::string> generalQuest;
+    std::vector<std::string> guild;
+    std::vector<std::string> guildNews;
+};
+extern OllamaOpenerConfig g_Opener;
+
+struct OllamaReactionConfig
+{
+    bool     enable          = false;
+    uint32_t chanceWipe      = 100;     // percent
+    uint32_t chanceBoss      = 80;
+    uint32_t chanceDeath     = 50;
+    uint32_t chanceLoot      = 50;
+    uint32_t chanceOther     = 25;
+    uint32_t secondChance    = 25;
+    uint32_t expireSeconds   = 30;
+    uint32_t cooldownSeconds = 15;
+    uint32_t openerHold      = 120;     // seconds
+
+    std::string promptTemplate;
+    std::string alsoTemplate;
+    std::string secondTemplate;
+};
+extern OllamaReactionConfig g_Reaction;
+
+extern std::string g_AddressedAfterOpener;          // {bot_line}
+extern std::string g_ChatHistoryOpenerTemplate;     // {player_name}, {bot_reply}
+extern bool        g_EventChatterSay;
+
 // Drop a reply in which the model talks itself through what to say.
 extern bool                g_RejectReasoning;
 extern std::string g_DefaultPersonalityPrompt;

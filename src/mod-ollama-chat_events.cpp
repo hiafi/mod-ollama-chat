@@ -9,6 +9,7 @@
 #include "mod-ollama-chat_memory.h"
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_roleplay.h"
+#include "mod-ollama-chat_rooms.h"
 #include "mod-ollama-chat_sentiment.h"
 #include "mod-ollama-chat_style.h"
 #include "mod-ollama-chat_topics.h"
@@ -112,21 +113,35 @@ namespace
         if (type == g_EventTypeDefeated || type == g_EventTypePetDefeated)
             return SafeFormat("{} killed {}", actor, detail);
         if (type == g_EventTypeDefeatedPlayer)
-            return SafeFormat("{} cut down {} in a fight", actor, detail);
+            return SafeFormat("{} beat {} in pvp", actor, detail);
         if (type == g_EventTypeDied)
-            return SafeFormat("{} was killed", actor);
+            return SafeFormat("{} died", actor);
         if (type == g_EventTypeGotItem)
-            return SafeFormat("{} picked up {}", actor, detail);
+            return SafeFormat("{} looted {}", actor, detail);
         if (type == g_EventTypeCompletedQuest)
-            return SafeFormat("{} finished the task '{}'", actor, detail);
+            return SafeFormat("{} finished the quest {}", actor, detail);
         if (type == g_EventTypeLeveledUp)
-            return SafeFormat("{} grew stronger, now level {}", actor, detail);
+            return SafeFormat("{} hit {}", actor, detail);
         if (type == g_EventTypeAchievement)
-            return SafeFormat("{} earned recognition for {}", actor, detail);
+            return SafeFormat("{} got the achievement {}", actor, detail);
         if (type == g_EventTypeWonDuel)
-            return SafeFormat("{} beat {} in a duel", actor, detail);
+            return SafeFormat("{} won a duel against {}", actor, detail);
         if (type == g_EventTypeLearnedSpell)
             return SafeFormat("{} learned {}", actor, detail);
+        return "";
+    }
+
+    // News a guildmate could ask about later.
+    std::string GuildNewsFor(const std::string& actor, const std::string& type, const std::string& detail)
+    {
+        if (type == g_GuildEventTypeLevelUp)
+            return SafeFormat("{} hit level {}", actor, detail);
+        if (type == g_GuildEventTypeEpicGear)
+            return SafeFormat("{} got {}", actor, detail);
+        if (type == g_GuildEventTypeGuildAchievement)
+            return SafeFormat("{} got the achievement {}", actor, detail);
+        if (type == g_GuildEventTypeGuildJoin)
+            return SafeFormat("{} joined the guild", actor);
         return "";
     }
 }
@@ -147,6 +162,12 @@ void OllamaBotEventChatter::DispatchGameEvent(Player* source, std::string type, 
     // remember what they saw even when they choose not to comment on it.
     if (const std::string memory = MemoryLineFor(source->GetName(), type, detail); !memory.empty())
         Topics_BroadcastEventToNearby(source, memory, g_EventChatterRealPlayerDistance);
+
+    if (IsGuildEventType(type))
+        OllamaRooms_NoteGuildNews(source->GetGuildId(), GuildNewsFor(source->GetName(), type, detail));
+    // With OllamaChat.Reaction.Enable a player's group gets one reaction when the fight is over instead.
+    else if (OllamaRooms_HandlesEventsOf(source))
+        return;
 
     const bool isGuildEvent = source->GetGuild() && g_EnableGuildEventChatter &&
                               IsGuildEventType(type) &&
@@ -239,11 +260,6 @@ void OllamaBotEventChatter::DispatchGameEvent(Player* source, std::string type, 
         if (botChance == 0 || urand(1, 100) > botChance)
             continue;
 
-        // Cooldown is now keyed by ObjectGuid, pruned on logout, and consumed
-        // only here -- at the point the bot actually commits to speaking.
-        if (!Governor_TryConsumeEventCooldown(bot->GetGUID()))
-            continue;
-
         // Was: any group at all, which let a bot spend a generation
         // commenting to a party of nothing but bots. Say is the fallback, and
         // the loop above already established a real player is in range of it.
@@ -253,11 +269,15 @@ void OllamaBotEventChatter::DispatchGameEvent(Player* source, std::string type, 
         const ChatChannelSourceLocal source_ =
             isGuildEvent ? SRC_GUILD_LOCAL
                          : (partyAudience ? SRC_PARTY_LOCAL : SRC_SAY_LOCAL);
+        if (source_ == SRC_SAY_LOCAL && !g_EventChatterSay)
+            continue;
 
-        const std::string scopeKey = Governor_MakeScopeKey(
-            ChatChannelSourceLocalStr[source_], 0, "",
-            source_ == SRC_GUILD_LOCAL ? bot->GetGuildId() : 0,
-            bot->GetZoneId());
+        // Cooldown is now keyed by ObjectGuid, pruned on logout, and consumed
+        // only here -- at the point the bot actually commits to speaking.
+        if (!Governor_TryConsumeEventCooldown(bot->GetGUID()))
+            continue;
+
+        const std::string scopeKey = OllamaScopeKey(bot, source_);
 
         if (!Governor_CanSend(bot->GetGUID(), scopeKey))
             continue;
@@ -278,6 +298,7 @@ void OllamaBotEventChatter::DispatchGameEvent(Player* source, std::string type, 
         request.prompt      = std::move(prompt);
         request.botName     = bot->GetName();
         request.kind        = OllamaRequestKind::EventChatter;
+        request.role        = OllamaLineRole::Event;
         request.triggerBotReplies = true;
 
         if (!OllamaDispatch_Submit(std::move(request)))

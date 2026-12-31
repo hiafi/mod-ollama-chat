@@ -91,6 +91,11 @@ namespace
         const auto now = Clock::now();
         std::lock_guard<std::mutex> lock(g_trackerMutex);
         GroupRecord& rec = RecordFor(group->GetGUID().GetRawValue(), now);
+        // A boss kill is credited once per member; one mention is enough, and the others would push out the deaths.
+        for (SituationEvent const& ev : rec.events)
+            if (ev.text == text && SecondsSince(ev.when, now) < 5.0)
+                return;
+
         rec.events.push_back({ now, std::move(text) });
         while (rec.events.size() > 3)
             rec.events.pop_front();

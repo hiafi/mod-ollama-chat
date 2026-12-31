@@ -3,6 +3,7 @@
 
 #include "mod-ollama-chat_capability.h"
 #include "mod-ollama-chat_handler.h"
+#include "mod-ollama-chat_rooms.h"
 
 #include "ObjectGuid.h"
 #include <string>
@@ -64,6 +65,12 @@ struct OllamaChatRequest
     // to a bot increments it.
     uint8_t     chainDepth = 0;
     std::string scopeKey;
+
+    // A line said to the room rather than to someone (mod-ollama-chat_rooms.h).
+    OllamaLineRole role = OllamaLineRole::Reply;
+    uint32_t       roomLines = 0;               // opener: the room's line count when it was asked for
+    uint32_t       instanceId = 0;              // opener: the run it opens, 0 outside an instance
+    bool           isSecondReaction = false;
 
     // This line was aimed at this bot in particular -- whispered, named, or
     // said in a small party it belongs to -- rather than said to the room.

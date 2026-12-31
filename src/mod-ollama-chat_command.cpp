@@ -1,6 +1,7 @@
 #include "mod-ollama-chat_command.h"
 #include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_config.h"
+#include "mod-ollama-chat_rooms.h"
 #include "mod-ollama-chat_sentiment.h"
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_api.h"
@@ -491,6 +492,10 @@ bool OllamaChatConfigCommand::HandleOllamaStatusCommand(ChatHandler* handler)
                              (unsigned long long)dispatch.totalSubmitted,
                              (unsigned long long)dispatch.totalDelivered,
                              (unsigned long long)dispatch.totalFailed);
+    OllamaRoomStats const rooms = OllamaRooms_GetStats();
+    handler->PSendSysMessage("Openers: {} asked, {} said, {} answered. Reactions: {} asked, {} said. Rooms: {}",
+                             rooms.openersAsked, rooms.openersSaid, rooms.openersAnswered, rooms.reactionsAsked,
+                             rooms.reactionsSaid, rooms.rooms);
     handler->PSendSysMessage("Dropped: {} queue-full, {} empty-after-cleanup, {} spoken reasoning, {} by governor",
                              (unsigned long long)dispatch.totalDroppedQueueFull,
                              (unsigned long long)dispatch.totalDroppedEmpty,
