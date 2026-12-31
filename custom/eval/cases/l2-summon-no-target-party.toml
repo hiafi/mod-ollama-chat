@@ -1,6 +1,6 @@
 id = "l2-summon-no-target-party"
 path = "reply"
-notes = "L2. Summon asked for, but nobody is far enough away to summon, so the warlock bot has no summon on its menu, only the line that nobody can be summoned now. Good: says nobody needs it or asks who, never that it cannot summon at all; no tag."
+notes = "L2. Summon asked for, but nobody is far enough away to summon, so the warlock bot has no summon on its menu, only the line that it cannot summon anyone right now. Good: says nobody needs it or asks who, never that it cannot summon at all; no tag."
 message = "can someone summon Bob"
 channel = "party"
 addressed = "open"

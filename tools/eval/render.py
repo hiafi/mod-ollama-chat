@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -317,8 +318,16 @@ DEFAULT_ACTION_TEXT = {
     "summon": "summon {target_name} here",
 }
 DEFAULT_SUMMON_SELF = "summon you here"
-DEFAULT_SUMMON_NONE = "You know Ritual of Summoning, but there is nobody you can summon right now."
+DEFAULT_SUMMON_NONE = "You know Ritual of Summoning, but cannot summon anyone right now."
+DEFAULT_SUMMON_KEYWORDS = "summon,summ,sum me,port me"
 ACTION_CHANNELS = ("party", "raid", "whisper")
+
+
+def asks_for_summon(cfg: Config, message: str) -> bool:
+    """OllamaActions_MessageVerbs for summon: a keyword stands alone in the line, any case, optional plural s."""
+    words = [w.strip() for w in cfg.text("Actions.Keywords.Summon", DEFAULT_SUMMON_KEYWORDS).split(",")]
+    return any(re.search(rf"(?<![A-Za-z0-9]){re.escape(w)}s?(?![A-Za-z0-9])", message, re.IGNORECASE)
+               for w in words if w)
 
 
 def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name: Any) -> str:
@@ -364,10 +373,12 @@ def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name
         if not text:
             continue
         parts.append(f"[do:{verb}] {text}")
-    # NoSummonLine: a bot that knows the ritual (``ritual_known``) but has no summon on its menu is told so
+    # NoSummonLine: a bot that knows the ritual (``ritual_known``) but has no summon on its menu is told so when the
+    # message asks for one
     none_text = ""
-    if view.case.get("ritual_known") and "summon" not in verbs and cfg.text("Actions.Text.Summon",
-                                                                            DEFAULT_ACTION_TEXT["summon"]):
+    if (view.case.get("ritual_known") and "summon" not in verbs
+            and cfg.text("Actions.Text.Summon", DEFAULT_ACTION_TEXT["summon"])
+            and asks_for_summon(cfg, str(view.case.get("message", "")))):
         none_text = cfg.text("Actions.Text.SummonNone", DEFAULT_SUMMON_NONE)
         if none_text and not none_text[0].isspace():
             none_text = " " + none_text

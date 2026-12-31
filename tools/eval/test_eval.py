@@ -839,22 +839,25 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(r.prompt, "P. Menu: [do:summon Aveline] summon you here; [do:summon Bob] summon Bob here")
 
     def test_ritual_without_a_target_says_so(self):
-        line = " You know Ritual of Summoning, but there is nobody you can summon right now."
+        line = " You know Ritual of Summoning, but cannot summon anyone right now."
         cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"})
-        r = render.render_case(cfg, self.reply_case(channel="party", actions=[], ritual_known=True), {}, None, 0)
+        r = render.render_case(cfg, self.reply_case(message="Summon pls", channel="party", actions=[],
+                                                         ritual_known=True), {}, None, 0)
         self.assertEqual(r.prompt, "P." + line)
         self.assertFalse(r.actions_offered)
-        r = render.render_case(cfg, self.reply_case(channel="party", actions=["healthstone"], ritual_known=True),
-                               {}, None, 0)
+        r = render.render_case(cfg, self.reply_case(message="port me?", channel="party", actions=["healthstone"],
+                                                    ritual_known=True), {}, None, 0)
         self.assertEqual(r.prompt, "P. Menu: [do:healthstone] make a healthstone and trade it to them" + line)
         self.assertTrue(r.actions_offered)
-        # on the menu, switched off, or not in the group: nothing extra
+        # on the menu, switched off, not in the group, or not asked for: nothing extra
         for extra, kw in [({}, {"actions": ["summon"], "summon_targets": ["Bob"]}),
                           ({"Actions.Text.SummonNone": ""}, {}), ({"Actions.Text.Summon": ""}, {}),
-                          ({}, {"same_group": False})]:
+                          ({}, {"same_group": False}), ({"Actions.Keywords.Summon": ""}, {}),
+                          ({}, {"message": "nice pull, unsummoned"})]:
             with self.subTest(extra=extra, kw=kw):
                 cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}", **extra})
-                case = self.reply_case(**{"channel": "party", "actions": ["water"], "ritual_known": True, **kw})
+                case = self.reply_case(**{"message": "summon me", "channel": "party", "actions": ["water"],
+                                          "ritual_known": True, **kw})
                 self.assertNotIn("Ritual of Summoning", render.render_case(cfg, case, {}, None, 0).prompt)
 
     def test_action_case_errors(self):
