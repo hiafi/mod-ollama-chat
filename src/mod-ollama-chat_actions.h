@@ -19,8 +19,8 @@ class Player;
 // re-validates everything on the world thread and queues the action. OllamaActions_Update drives each queued action
 // through a small state machine (cast, open a trade, put the item in, accept) with a timeout on every step.
 // [do:summon <name>] uses a summoning portal the bot left standing or a meeting stone nearby, or runs Ritual of
-// Summoning, with helper bots reserved in the same entry (at a portal or stone without one, it asks a real player for
-// the click); when the one summoned is a bot, the action accepts the summon for it.
+// Summoning, with helper bots reserved in the same entry (where there are too few, it asks real players nearby for
+// the clicks); when the one summoned is a bot, the action accepts the summon for it.
 //
 // Everything here except OllamaActions_ExtractTag, OllamaActions_IsKnownVerb and OllamaActions_IsClicking is WORLD
 // THREAD ONLY.

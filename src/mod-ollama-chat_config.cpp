@@ -352,6 +352,7 @@ std::string g_ActionsTextSummonSelf;
 std::string g_ActionsTextSummonNone;
 std::string g_ActionsSummonLine;
 std::string g_ActionsSummonClickLine;
+std::string g_ActionsSummonRitualLine;
 float       g_ActionsSummonDistance         = 100.0f;
 float       g_ActionsSummonHelperRange      = 30.0f;
 float       g_ActionsSummonStoneRange       = 40.0f;
@@ -382,7 +383,7 @@ namespace
         { "StoneHelper", "nobody close by is free to click the portal" },
         { "RitualCooldown", "your Ritual of Summoning is still on cooldown" },
         { "RitualCost", "you do not have the mana for Ritual of Summoning" },
-        { "RitualHelpers", "the ritual takes two other bots who are free and near you" },
+        { "RitualHelpers", "the ritual takes two other people who are free and near you" },
         { "NobodyFar", "everyone in the group is already close by" },
         { "TargetSelf", "you cannot summon yourself" },
         { "TargetOffline", "{target_name} is offline" },
@@ -878,6 +879,8 @@ void LoadOllamaChatConfig()
         "summon's up for {target_name}");
     g_ActionsSummonClickLine          = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonClickLine",
         "{player_name} target {target_name} and click the portal");
+    g_ActionsSummonRitualLine         = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonRitualLine",
+        "{player_name} can you click the portal for {target_name}");
     for (std::size_t i = 1; i < kSummonWhy.size(); ++i)
         g_ActionsSummonWhy[i] = sConfigMgr->GetOption<std::string>(
             std::string("OllamaChat.Actions.SummonWhy.") + kSummonWhy[i].name, kSummonWhy[i].text);

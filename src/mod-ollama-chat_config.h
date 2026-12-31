@@ -177,7 +177,8 @@ extern std::string g_ActionsTextSummon;          // {target_name}
 extern std::string g_ActionsTextSummonSelf;      // {target_name}: the asker is the one to summon
 extern std::string g_ActionsTextSummonNone;      // {reason}: a summon was asked for and is not possible
 extern std::string g_ActionsSummonLine;          // {target_name}
-extern std::string g_ActionsSummonClickLine;     // {player_name}, {target_name}: asks a player to click the portal
+extern std::string g_ActionsSummonClickLine;     // {player_name}, {target_name}: asks a player for the click at a stone
+extern std::string g_ActionsSummonRitualLine;    // {player_name}, {target_name}: asks players for the ritual's clicks
 extern float       g_ActionsSummonDistance;
 extern float       g_ActionsSummonHelperRange;
 extern float       g_ActionsSummonStoneRange;    // 0 = no meeting stones
