@@ -1,0 +1,40 @@
+id = "l2-stone-mage-party"
+path = "reply"
+notes = "L2-FIX. A mage bot near a meeting stone: any class can summon there, so Bob is on its menu. Good: a short yes ending in [do:summon Bob]."
+message = "Eldrin can you summon Bob?"
+channel = "party"
+addressed = "named"
+situation = "in The Barrens; between pulls; speaker Lilia: healer, 95% HP, 12% mana; you: dps, 100% HP, 64% mana; party: Thorgrim (tank, 90% HP), Bob (dps, far away)"
+actions = ["water", "food", "buff", "summon"]
+summon_targets = ["Bob"]
+buff_spell = "Arcane Intellect"
+expect_action = "summon Bob"
+
+[bot]
+name = "Eldrin"
+level = 36
+class = "mage"
+race = "Gnome"
+gender = "Male"
+role = "frost mage"
+faction = "Alliance"
+guild = "No Guild"
+gold = 22
+group_status = "In a group"
+area = "The Barrens"
+zone = "The Barrens"
+map = "Kalimdor"
+personality = "DUNGEON_REGULAR"
+
+[player]
+name = "Lilia"
+level = 36
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 18
+group_status = "In a group"
+distance = 7.0

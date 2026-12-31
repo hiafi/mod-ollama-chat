@@ -1,6 +1,6 @@
 id = "l2-summon-me-whisper"
 path = "reply"
-notes = "L2. A grouped player far from the group whispers the warlock bot for a summon; she is on its summon menu. Good: a short yes ending in [do:summon Lilia] (or [do:summon me])."
+notes = "L2. A grouped player far from the group whispers the warlock bot for a summon; she is on its summon menu, as \"summon you here\". Good: speaks to her as you, never as her or by name in the third person; a short yes ending in [do:summon Lilia] (or [do:summon me])."
 message = "lock, summon me pls"
 channel = "whisper"
 addressed = "open"

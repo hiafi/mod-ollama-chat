@@ -1,11 +1,12 @@
 id = "l2-summon-no-target-party"
 path = "reply"
-notes = "L2. Summon asked for, but nobody is far enough away to summon, so summon is not on the warlock bot menu. Good: says no one needs it or asks who, no tag."
+notes = "L2. Summon asked for, but nobody is far enough away to summon, so the warlock bot has no summon on its menu, only the line that nobody can be summoned now. Good: says nobody needs it or asks who, never that it cannot summon at all; no tag."
 message = "can someone summon Bob"
 channel = "party"
 addressed = "open"
 situation = "in Razorfen Downs; between pulls; speaker Lilia: dps, 70% HP; you: dps, 100% HP, 70% mana; party: Thorgrim (tank, 90% HP), Garn (dps, 100% HP)"
 actions = ["healthstone", "soulstone"]
+ritual_known = true
 expect_action = ""
 
 [bot]

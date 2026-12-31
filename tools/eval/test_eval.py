@@ -833,6 +833,30 @@ class RenderTests(unittest.TestCase):
         with self.assertRaises(render.CaseError):
             render.render_case(self.action_cfg(), self.reply_case(channel="party", actions=["summon"]), {}, None, 0)
 
+    def test_summon_entry_for_the_asker_says_you(self):
+        case = self.reply_case(channel="whisper", actions=["summon"], summon_targets=["Aveline", "Bob"])
+        r = render.render_case(self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"}), case, {}, None, 0)
+        self.assertEqual(r.prompt, "P. Menu: [do:summon Aveline] summon you here; [do:summon Bob] summon Bob here")
+
+    def test_ritual_without_a_target_says_so(self):
+        line = " You know Ritual of Summoning, but there is nobody you can summon right now."
+        cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}"})
+        r = render.render_case(cfg, self.reply_case(channel="party", actions=[], ritual_known=True), {}, None, 0)
+        self.assertEqual(r.prompt, "P." + line)
+        self.assertFalse(r.actions_offered)
+        r = render.render_case(cfg, self.reply_case(channel="party", actions=["healthstone"], ritual_known=True),
+                               {}, None, 0)
+        self.assertEqual(r.prompt, "P. Menu: [do:healthstone] make a healthstone and trade it to them" + line)
+        self.assertTrue(r.actions_offered)
+        # on the menu, switched off, or not in the group: nothing extra
+        for extra, kw in [({}, {"actions": ["summon"], "summon_targets": ["Bob"]}),
+                          ({"Actions.Text.SummonNone": ""}, {}), ({"Actions.Text.Summon": ""}, {}),
+                          ({}, {"same_group": False})]:
+            with self.subTest(extra=extra, kw=kw):
+                cfg = self.action_cfg(**{"Actions.PromptTemplate": "Menu: {bot_actions}", **extra})
+                case = self.reply_case(**{"channel": "party", "actions": ["water"], "ritual_known": True, **kw})
+                self.assertNotIn("Ritual of Summoning", render.render_case(cfg, case, {}, None, 0).prompt)
+
     def test_action_case_errors(self):
         with self.assertRaises(render.CaseError):
             render.render_case(self.action_cfg(), self.reply_case(channel="party", actions=["dance"]), {}, None, 0)

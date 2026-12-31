@@ -316,6 +316,8 @@ DEFAULT_ACTION_TEXT = {
     "buff": "cast {spell_name} on them",
     "summon": "summon {target_name} here",
 }
+DEFAULT_SUMMON_SELF = "summon you here"
+DEFAULT_SUMMON_NONE = "You know Ritual of Summoning, but there is nobody you can summon right now."
 ACTION_CHANNELS = ("party", "raid", "whisper")
 
 
@@ -346,8 +348,11 @@ def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name
             targets = view.case.get("summon_targets") or []
             if not targets:
                 raise CaseError(f"{where}: offers summon, so it needs summon_targets (the names on the menu)")
+            own_text = cfg.text("Actions.Text.SummonSelf", DEFAULT_SUMMON_SELF)
             for name in targets[:4]:
-                entry = safe_format(text, {"target_name": name}, f"{where} Actions.Text.Summon")
+                asker = str(name).lower() == str(player_name).lower()
+                entry = safe_format(own_text if asker else text, {"target_name": name},
+                                    f"{where} Actions.Text.Summon{'Self' if asker else ''}") if text else ""
                 if entry:
                     parts.append(f"[do:summon {name}] {entry}")
             continue
@@ -359,13 +364,20 @@ def build_action_section(cfg: Config, view: CaseView, player_name: Any, bot_name
         if not text:
             continue
         parts.append(f"[do:{verb}] {text}")
+    # NoSummonLine: a bot that knows the ritual (``ritual_known``) but has no summon on its menu is told so
+    none_text = ""
+    if view.case.get("ritual_known") and "summon" not in verbs and cfg.text("Actions.Text.Summon",
+                                                                            DEFAULT_ACTION_TEXT["summon"]):
+        none_text = cfg.text("Actions.Text.SummonNone", DEFAULT_SUMMON_NONE)
+        if none_text and not none_text[0].isspace():
+            none_text = " " + none_text
     if not parts:
-        return ""
+        return none_text
     section = safe_format(template, {"bot_actions": "; ".join(parts), "player_name": player_name,
                                      "bot_name": bot_name}, f"{where} Actions.PromptTemplate")
     if section and not section[0].isspace():
         section = " " + section
-    return section
+    return section + none_text
 
 
 def personality_for(cfg: Config, view: CaseView, personalities: Mapping[str, str]) -> tuple[str, str]:
@@ -570,10 +582,11 @@ def render_reply(cfg: Config, view: CaseView, personalities: Mapping[str, str],
     summary = f"{_summary(view)}; {player_name} says ({channel}): {message!r}"
     if view.case.get("situation"):
         summary += f"; situation: {view.case['situation']}"
-    if actions:
-        summary += f"; actions offered: {', '.join(v for v in ACTION_VERB_ORDER if v in view.case['actions'])}"
+    offered = [v for v in ACTION_VERB_ORDER if v in (view.case.get("actions") or [])] if actions else []
+    if offered:
+        summary += f"; actions offered: {', '.join(offered)}"
     return Rendered(prompt, cfg.text("SystemPrompt", ""), "reply", rag_hits, summary, FORMAT_ERROR in prompt,
-                    actions_offered=bool(actions))
+                    actions_offered=bool(offered))
 
 
 def pick_env_text(cfg: Config, view: CaseView, sample: int) -> str:

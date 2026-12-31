@@ -306,6 +306,7 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.Actions.PromptTemplate": {"bot_actions", "player_name", "bot_name"},
     "OllamaChat.Actions.Text.Buff": {"spell_name"},
     "OllamaChat.Actions.Text.Summon": {"target_name"},
+    "OllamaChat.Actions.Text.SummonSelf": {"target_name"},
     "OllamaChat.Actions.SummonLine": {"target_name"},
     # Plain lists, picked with no formatting at all.
     "OllamaChat.SystemPrompt": set(),
@@ -335,6 +336,7 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.Actions.Text.Food": set(),
     "OllamaChat.Actions.Text.Healthstone": set(),
     "OllamaChat.Actions.Text.Soulstone": set(),
+    "OllamaChat.Actions.Text.SummonNone": set(),
     "OllamaChat.Actions.SilentLine": set(),
     "OllamaChat.Actions.BuffSpells": set(),
     "OllamaChat.Actions.Keywords.Water": set(),
