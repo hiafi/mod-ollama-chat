@@ -1226,7 +1226,7 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         // A real player spoke here. This timestamp is what lets bots keep
         // talking to each other for a while afterwards.
         Governor_NoteHumanMessage(scopeKey);
-        OllamaRooms_NotePlayerLine(scopeKey, commandAnswer);
+        OllamaRooms_NotePlayerLine(scopeKey, commandAnswer, OllamaRooms_IsGreeting(player, trimmedMsg));
     }
     else
     {
