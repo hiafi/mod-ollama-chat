@@ -38,6 +38,7 @@
 #include <deque>
 #include <fmt/core.h>
 #include <list>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -667,16 +668,13 @@ namespace
         return stones;
     }
 
-    // The nearest meeting stone within Actions.SummonStoneRange that both the bot and `target` have the level for.
-    // `tooLow` is set when there is one, but not for their level.
-    GameObject* FindMeetingStone(Player* bot, Player* target, bool& tooLow)
+    // The nearest of the meeting `stones` that both the bot and `target` have the level for. `tooLow` is set when there
+    // is one, but not for their level.
+    GameObject* PickMeetingStone(Player* bot, Player* target, std::list<GameObject*> const& stones, bool& tooLow)
     {
         tooLow = false;
-        if (StoneRange() <= 0.0f || !StonePortalSpell())
-            return nullptr;
-
         GameObject* nearest = nullptr;
-        for (GameObject* stone : FindStones(bot, StoneRange(), ObjectGuid::Empty))
+        for (GameObject* stone : stones)
         {
             uint32 const minLevel = stone->GetGOInfo()->meetingstone.minLevel;
             if (bot->GetLevel() < minLevel || target->GetLevel() < minLevel)
@@ -842,8 +840,8 @@ namespace
     // Spelled out further down (the queue): whether a bot already acts or helps.
     bool IsBotBusy(ObjectGuid guid);
 
-    // The idle bots of the group within Actions.SummonHelperRange of the bot, nearest first (never the target).
-    std::vector<Player*> FindHelpers(Player* bot, Player* target)
+    // The idle bots of the group within Actions.SummonHelperRange of the bot, nearest first.
+    std::vector<Player*> FindHelpers(Player* bot)
     {
         std::vector<Player*> helpers;
         Group* group = bot->GetGroup();
@@ -853,7 +851,7 @@ namespace
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->GetSource();
-            if (!member || member == bot || member == target || CheckHelper(bot, member))
+            if (!member || member == bot || CheckHelper(bot, member))
                 continue;
 
             if (!bot->IsWithinDistInMap(member, HelperRange()) || IsBotBusy(member->GetGUID()) ||
@@ -871,9 +869,42 @@ namespace
         return helpers;
     }
 
-    // The real player to ask for the click at `stone` when no helper bot is free: in the group, within
-    // Actions.SummonHelperRange of the stone, alive, out of combat and not away. The asker if they qualify, else the
-    // nearest.
+    // What a bot has around it for a summon, whoever is summoned: searched once for all the members on a menu. For use
+    // within one tick only.
+    struct SummonScene
+    {
+        std::vector<Player*>   helpers;
+        std::list<GameObject*> stones;
+        GameObject*            portal = nullptr;    // one an earlier ritual of the bot left standing
+    };
+
+    SummonScene FindSummonScene(Player* bot)
+    {
+        SummonScene scene;
+        if (bot->GetMap()->IsBattlegroundOrArena())
+            return scene;
+
+        scene.helpers = FindHelpers(bot);
+        if (StoneRange() > 0.0f && StonePortalSpell())
+            scene.stones = FindStones(bot, StoneRange(), ObjectGuid::Empty);
+
+        // Only a warlock's ritual leaves a portal.
+        if (BestKnownSpell(bot, g_table.ritual))
+            scene.portal = FindStandingPortal(bot);
+
+        return scene;
+    }
+
+    // A real player who can click the portal at `stone` for the bot: in the group, within Actions.SummonHelperRange of
+    // the stone, alive, out of combat and not away.
+    bool CanClick(Player* bot, Player* target, Player* member, GameObject* stone)
+    {
+        return member && member != target && member->IsInWorld() && OllamaIsRealPlayer(member) && member->GetGroup() &&
+               member->GetGroup() == bot->GetGroup() && member->IsAlive() && !member->IsInCombat() &&
+               !member->isAFK() && !IsCarried(member) && stone->IsWithinDistInMap(member, HelperRange());
+    }
+
+    // Whom to ask for that click when no helper bot is free: the asker if they qualify, else the nearest.
     Player* FindClicker(Player* bot, Player* target, Player* asker, GameObject* stone)
     {
         Group* group = bot->GetGroup();
@@ -884,9 +915,7 @@ namespace
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->GetSource();
-            if (!member || member == target || !member->IsInWorld() || !OllamaIsRealPlayer(member) ||
-                !member->IsAlive() || member->IsInCombat() || member->isAFK() || IsCarried(member) ||
-                !stone->IsWithinDistInMap(member, HelperRange()))
+            if (!CanClick(bot, target, member, stone))
                 continue;
 
             if (member == asker)
@@ -902,13 +931,15 @@ namespace
     // How the bot would summon `target` now: at a summoning portal it left standing, at a meeting stone (any class) or
     // with the ritual (a warlock, two helper bots). The first two take one click besides the bot's: a helper bot's,
     // or a real player's when no helper is free. Where a stone and the ritual both work, Actions.SummonPreferStone
-    // decides. `useStanding` false leaves the bot's own portals out.
-    Why CheckSummonWay(Player* bot, Player* target, Player* asker, Plan& plan, bool useStanding = true)
+    // decides.
+    Why CheckSummonWay(Player* bot, Player* target, Player* asker, SummonScene const& scene, Plan& plan)
     {
         if (bot->GetMap()->IsBattlegroundOrArena())
             return Why::Place;
 
-        std::vector<Player*> const helpers = FindHelpers(bot, target);
+        std::vector<Player*> helpers = scene.helpers;
+        helpers.erase(std::remove(helpers.begin(), helpers.end(), target), helpers.end());
+
         auto planStone = [&](GameObject* stone, bool standing)
         {
             if (helpers.empty() && !FindClicker(bot, target, asker, stone))
@@ -923,13 +954,11 @@ namespace
             return Why::None;
         };
 
-        // Only a warlock's ritual leaves a portal.
-        uint32 const ritual = BestKnownSpell(bot, g_table.ritual);
-        if (ritual && useStanding)
-            if (GameObject* portal = FindStandingPortal(bot))
-                return planStone(portal, true);
+        if (scene.portal)
+            return planStone(scene.portal, true);
 
         Why noRitual = Why::None;
+        uint32 const ritual = BestKnownSpell(bot, g_table.ritual);
         SpellInfo const* ritualInfo = ritual ? sSpellMgr->GetSpellInfo(ritual) : nullptr;
         if (!ritualInfo)
             noRitual = Why::NoWay;
@@ -943,7 +972,7 @@ namespace
         if (noRitual != Why::None || g_ActionsSummonPreferStone)
         {
             bool tooLow = false;
-            if (GameObject* stone = FindMeetingStone(bot, target, tooLow))
+            if (GameObject* stone = PickMeetingStone(bot, target, scene.stones, tooLow))
                 return planStone(stone, false);
 
             if (tooLow && noRitual == Why::NoWay)
@@ -974,7 +1003,7 @@ namespace
 
             Why why = CheckSummonTarget(bot, target, asker);
             if (why == Why::None)
-                why = CheckSummonWay(bot, target, asker, plan);
+                why = CheckSummonWay(bot, target, asker, FindSummonScene(bot), plan);
 
             plan.target = target->GetGUID();
             return why == Why::None ? nullptr : OllamaSummonWhyName(why);
@@ -1101,7 +1130,9 @@ namespace
         ObjectGuid stone;           // summon: the meeting stone, or the bot's own summoning portal
         bool   standing = false;    // summon: that portal is from an earlier ritual, so it may expire on the way
         bool   askPlayer = false;   // summon: no helper bot at the stone; a real player is asked to click
-        bool   asked = false;       // summon: and has been, for the portal that is up now
+        ObjectGuid clicker;         // summon: the player asked last, for the portal that is up now
+        uint8  asks = 0;            // summon: how often someone was asked for it
+        Clock::time_point clickerSeen;  // summon: when that player was last able to click
         bool   portalSeen = false;  // summon: the portal the stone opens was there
         bool   portalFull = false;  // summon: and had all its clickers, so the core is about to send the summon
     };
@@ -1115,6 +1146,9 @@ namespace
     constexpr std::chrono::seconds      kStoneUseTimeout(60);  // the walk (kWalkTimeout), then a target who is zoning
     constexpr std::chrono::seconds      kStoneGatherTimeout(45);
     constexpr std::chrono::seconds      kPlayerClickTimeout(60);  // a person has to read the line and walk over
+    constexpr std::chrono::seconds      kPlayerAgainTimeout(30);  // asked once more, within the portal's two minutes
+    constexpr std::chrono::seconds      kClickerGone(5);          // unable to click this long: do not wait for them
+    constexpr uint8                     kMaxClickAsks = 2;
     constexpr std::chrono::seconds      kPortalFullTimeout(15);   // the core sends the summon 5 seconds after
     constexpr std::chrono::seconds      kAcceptTimeout(15);
 
@@ -1181,7 +1215,8 @@ namespace
     {
         if (KindOf(verb) == Kind::Summon)
             return std::chrono::seconds(30) + kRitualGatherTimeout +
-                   kMaxCastAttempts * (kStoneUseTimeout + kPlayerClickTimeout + kPortalFullTimeout) + kAcceptTimeout;
+                   kMaxCastAttempts * (kStoneUseTimeout + kPlayerClickTimeout + kPlayerAgainTimeout +
+                                       2 * kPortalFullTimeout) + kAcceptTimeout;
 
         return std::chrono::seconds(60) + 2 * TradeTimeout() + 2 * kWalkTimeout;
     }
@@ -1581,6 +1616,36 @@ namespace
                IsNear(bot, target);
     }
 
+    // The portal at a stone still needs its click, and no helper bot is there: asks a real player nearby. Asks once
+    // more when the click is lost (`lost`: they moved or were hit before the summon went out) or the one asked can no
+    // longer click. A reason to give up, or nullptr to go on waiting.
+    char const* AskForClick(PendingAction& a, Player* bot, Player* target, Player* asker, GameObject* portal, bool lost,
+                            Clock::time_point now)
+    {
+        if (a.asks && !lost)
+        {
+            if (CanClick(bot, target, ObjectAccessor::FindPlayer(a.clicker), portal))
+                a.clickerSeen = now;
+
+            if (now < a.clickerSeen + kClickerGone)
+                return nullptr;
+        }
+
+        Player* clicker = a.asks < kMaxClickAsks ? FindClicker(bot, target, asker, portal) : nullptr;
+        if (!clicker)
+            return "nobody is left to click the portal";
+
+        SayToGroup(bot, SafeFormat(g_ActionsSummonClickLine, fmt::arg("player_name", clicker->GetName()),
+                                   fmt::arg("target_name", target->GetName())));
+        if (a.asks)
+            a.stepDeadline = std::max(a.stepDeadline, now + kPlayerAgainTimeout);
+
+        a.clicker = clicker->GetGUID();
+        a.clickerSeen = now;
+        ++a.asks;
+        return nullptr;
+    }
+
     // Takes over how to summon, and reserves the helpers: AI paused, standing still.
     void ApplySummonPlan(PendingAction& a, Plan const& plan)
     {
@@ -1613,8 +1678,11 @@ namespace
         // Free again first, or they count as busy.
         ReleaseHelpers(a, true);
 
+        SummonScene scene = FindSummonScene(bot);
+        scene.portal = nullptr;
+
         Plan plan;
-        if (CheckSummonWay(bot, target, ObjectAccessor::FindPlayer(a.asker), plan, false) != Why::None)
+        if (CheckSummonWay(bot, target, ObjectAccessor::FindPlayer(a.asker), scene, plan) != Why::None)
             return false;
 
         StopInPlace(bot);
@@ -2065,7 +2133,7 @@ namespace
                 ++a.attempts;
                 a.portalSeen = false;
                 a.portalFull = false;
-                a.asked = false;
+                a.asks = 0;
                 Go(a, Step::StoneGather, now);
                 if (a.askPlayer)
                     a.stepDeadline = now + kPlayerClickTimeout;
@@ -2112,18 +2180,6 @@ namespace
                         bot->SetSelection(a.target);
 
                     a.portalSeen = true;
-                    if (a.askPlayer && !a.asked && !IsPortalFull(portal))
-                    {
-                        Player* clicker = FindClicker(bot, target, asker, portal);
-                        if (!clicker)
-                            return fail("nobody is left to click the portal");
-
-                        SayToGroup(bot, SafeFormat(g_ActionsSummonClickLine,
-                                                   fmt::arg("player_name", clicker->GetName()),
-                                                   fmt::arg("target_name", target->GetName())));
-                        a.asked = true;
-                    }
-
                     SendHelpers(a, portal);
                     bool const wasFull = a.portalFull;
                     a.portalFull = IsPortalFull(portal);
@@ -2131,6 +2187,10 @@ namespace
                     // A click in the last moment still gets the time the core needs.
                     if (a.portalFull && !wasFull)
                         a.stepDeadline = std::max(a.stepDeadline, now + kPortalFullTimeout);
+
+                    if (a.askPlayer && !a.portalFull)
+                        if (char const* why = AskForClick(a, bot, target, asker, portal, wasFull, now))
+                            return fail(why);
 
                     if (!a.portalFull)
                         a.waitUntil = now + std::chrono::milliseconds(500);
@@ -2280,9 +2340,39 @@ namespace
 {
     constexpr std::size_t kMaxSummonNames = 4;
 
+    // `word` stands alone in `text` (both lowercase), optionally with a plural s: "hs" is in "need hs" but not in
+    // "this".
+    bool HasWord(std::string const& text, std::string const& word)
+    {
+        auto isWordChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
+        for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1))
+        {
+            if (at > 0 && isWordChar(text[at - 1]))
+                continue;
+
+            std::size_t end = at + word.size();
+            if (end < text.size() && text[end] == 's')
+                ++end;
+
+            if (end >= text.size() || !isWordChar(text[end]))
+                return true;
+        }
+
+        return false;
+    }
+
+    std::string ToLower(std::string text)
+    {
+        std::transform(text.begin(), text.end(), text.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    }
+
     // The summon entries of the menu: one per group member the bot could summon right now (at most four), so the
-    // model picks a real name. The asker comes first, so the limit never cuts off "summon me".
-    uint32 SummonMenu(Player* bot, Player* asker, std::string* list, std::vector<std::string>* offeredNames)
+    // model picks a real name. Whoever `message` names comes first, then the asker, so in a raid the limit never cuts
+    // off the one asked for.
+    uint32 SummonMenu(Player* bot, Player* asker, std::string const& message, std::string* list,
+                      std::vector<std::string>* offeredNames)
     {
         if (g_ActionsTextSummon.empty())
             return 0;
@@ -2300,15 +2390,27 @@ namespace
                 if (member != asker)
                     members.push_back(member);
 
+        std::string const words = ToLower(message);
+        std::stable_partition(members.begin(), members.end(), [&words](Player* member)
+        {
+            return HasWord(words, ToLower(member->GetName()));
+        });
+
+        std::optional<SummonScene> scene;
         std::size_t names = 0;
         for (Player* member : members)
         {
             if (names >= kMaxSummonNames)
                 break;
 
+            if (CheckSummonTarget(bot, member, asker) != Why::None)
+                continue;
+
+            if (!scene)
+                scene = FindSummonScene(bot);
+
             Plan plan;
-            if (CheckSummonTarget(bot, member, asker) != Why::None ||
-                CheckSummonWay(bot, member, asker, plan) != Why::None)
+            if (CheckSummonWay(bot, member, asker, *scene, plan) != Why::None)
                 continue;
 
             std::string const text = member == asker
@@ -2336,9 +2438,9 @@ namespace
     }
 
     // The verbs out of `wanted` this bot can offer the asker right now, as a VerbBit mask. `list`, when given, gets the
-    // menu text, and `summonNames` the names in it.
-    uint32 BuildMenu(Player* bot, Player* asker, uint32 wanted, std::string* list = nullptr,
-                     std::vector<std::string>* summonNames = nullptr)
+    // menu text, and `summonNames` the names in it. `message` is the line it answers (SummonMenu).
+    uint32 BuildMenu(Player* bot, Player* asker, uint32 wanted, std::string const& message = std::string(),
+                     std::string* list = nullptr, std::vector<std::string>* summonNames = nullptr)
     {
         if (CheckPair(bot, asker) || IsBotBusy(bot->GetGUID()))
             return 0;
@@ -2353,7 +2455,7 @@ namespace
 
             if (verb == Verb::Summon)
             {
-                mask |= SummonMenu(bot, asker, list, summonNames);
+                mask |= SummonMenu(bot, asker, message, list, summonNames);
                 continue;
             }
 
@@ -2385,34 +2487,6 @@ namespace
         return mask;
     }
 
-    // `word` stands alone in `text` (both lowercase), optionally with a plural s: "hs" is in "need hs" but not in
-    // "this".
-    bool HasWord(std::string const& text, std::string const& word)
-    {
-        auto isWordChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
-        for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1))
-        {
-            if (at > 0 && isWordChar(text[at - 1]))
-                continue;
-
-            std::size_t end = at + word.size();
-            if (end < text.size() && text[end] == 's')
-                ++end;
-
-            if (end >= text.size() || !isWordChar(text[end]))
-                return true;
-        }
-
-        return false;
-    }
-
-    std::string ToLower(std::string text)
-    {
-        std::transform(text.begin(), text.end(), text.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    }
-
     // Why the summon that `message` asks for is not possible, and whom it is about (`about`, empty when it is about
     // nobody in particular). None when it is possible, or when the reason is not known.
     // It is about the group member the message names, else the asker for "me". Without either, about the first one a
@@ -2426,26 +2500,21 @@ namespace
             return Why::None;
 
         std::string const text = ToLower(message);
-        ObjectGuid named;
+        std::vector<std::pair<ObjectGuid, std::string>> named;
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        {
             // The bot's own name is how it is addressed.
             if (slot.guid != bot->GetGUID() && HasWord(text, ToLower(slot.name)))
-            {
-                named = slot.guid;
-                about = slot.name;
-                break;
-            }
-        }
+                named.emplace_back(slot.guid, slot.name);
 
-        if (!named && (HasWord(text, "me") || HasWord(text, "us")))
+        if (named.empty() && (HasWord(text, "me") || HasWord(text, "us")))
+            named.emplace_back(asker->GetGUID(), asker->GetName());
+
+        // Someone named is on the menu, or nobody is named and the menu has anyone.
+        auto isOffered = [&offered](auto const& member)
         {
-            named = asker->GetGUID();
-            about = asker->GetName();
-        }
-
-        // On the menu, or somebody is and the message names nobody else.
-        if (named ? std::find(offered.begin(), offered.end(), about) != offered.end() : !offered.empty())
+            return std::find(offered.begin(), offered.end(), member.second) != offered.end();
+        };
+        if (named.empty() ? !offered.empty() : std::any_of(named.begin(), named.end(), isOffered))
             return Why::None;
 
         if (!bot->IsAlive())
@@ -2465,11 +2534,27 @@ namespace
 
         // Who it is about comes first: a cooldown is no reason to wait when they are here already.
         Player* target = nullptr;
-        if (named)
+        if (!named.empty())
         {
-            target = ObjectAccessor::FindConnectedPlayer(named);
-            if (Why const why = CheckSummonTarget(bot, target, asker); why != Why::None)
-                return why;
+            // With several names ("Bob can you get Carl summoned"), rather the one who is not close by.
+            Why first = Why::None;
+            for (auto const& [guid, name] : named)
+            {
+                Player* member = ObjectAccessor::FindConnectedPlayer(guid);
+                Why const why = CheckSummonTarget(bot, member, asker);
+                if (first == Why::None || first == Why::TargetNear)
+                {
+                    first = why;
+                    about = name;
+                    target = member;
+                }
+
+                if (why == Why::None)
+                    break;
+            }
+
+            if (first != Why::None)
+                return first;
         }
         else
         {
@@ -2508,7 +2593,7 @@ namespace
             return Why::Cooldown;
 
         Plan plan;
-        return CheckSummonWay(bot, target, asker, plan);
+        return CheckSummonWay(bot, target, asker, FindSummonScene(bot), plan);
     }
 
     // When the message asks for a summon that is not on the bot's menu: a line with the actual reason, or the model
@@ -2554,7 +2639,7 @@ std::string OllamaActions_BuildPromptSection(Player* bot, Player* asker, ChatCha
 
     std::string list;
     std::vector<std::string> summonNames;
-    uint32 const mask = BuildMenu(bot, asker, ~0u, &list, &summonNames);
+    uint32 const mask = BuildMenu(bot, asker, ~0u, message, &list, &summonNames);
     std::string const noSummon = NoSummonLine(bot, asker, message, summonNames);
     if (!mask)
         return noSummon;

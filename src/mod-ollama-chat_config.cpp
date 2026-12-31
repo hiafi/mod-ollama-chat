@@ -371,18 +371,18 @@ namespace
     constexpr std::array<SummonWhyEntry, static_cast<std::size_t>(OllamaSummonWhy::Count)> kSummonWhy =
     {{
         { "None", "" },
-        { "Cooldown", "you did a summon only a moment ago" },
-        { "Busy", "you are busy with something else for the group" },
+        { "Cooldown", "you started a summon only a moment ago" },
+        { "Busy", "you are still busy with something the group asked for" },
         { "Combat", "you are in combat" },
         { "Dead", "you are dead" },
         { "Travel", "you are traveling yourself" },
         { "Place", "nobody can be summoned into a battleground or arena" },
         { "NoWay", "you know no summoning spell and there is no meeting stone near you" },
         { "StoneLevel", "the level is too low for the meeting stone here" },
-        { "StoneHelper", "nobody is free near the meeting stone to click the portal" },
+        { "StoneHelper", "nobody close by is free to click the portal" },
         { "RitualCooldown", "your Ritual of Summoning is still on cooldown" },
         { "RitualCost", "you do not have the mana for Ritual of Summoning" },
-        { "RitualHelpers", "the ritual takes two others who are free and next to you" },
+        { "RitualHelpers", "the ritual takes two other bots who are free and near you" },
         { "NobodyFar", "everyone in the group is already close by" },
         { "TargetSelf", "you cannot summon yourself" },
         { "TargetOffline", "{target_name} is offline" },
@@ -877,7 +877,7 @@ void LoadOllamaChatConfig()
     g_ActionsSummonLine               = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonLine",
         "summon's up for {target_name}");
     g_ActionsSummonClickLine          = sConfigMgr->GetOption<std::string>("OllamaChat.Actions.SummonClickLine",
-        "{player_name} can you click the portal");
+        "{player_name} target {target_name} and click the portal");
     for (std::size_t i = 1; i < kSummonWhy.size(); ++i)
         g_ActionsSummonWhy[i] = sConfigMgr->GetOption<std::string>(
             std::string("OllamaChat.Actions.SummonWhy.") + kSummonWhy[i].name, kSummonWhy[i].text);

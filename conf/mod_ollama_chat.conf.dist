@@ -843,7 +843,8 @@ OllamaChat.Actions.Keywords.Summon = "summon,summ,sum me,port me"
 # OllamaChat.Actions.SummonDistance
 #     Description: How far away a group member must be before a bot offers to summon them, in yards; someone on
 #                  another map always counts as far. They must also be online, alive, out of combat, with no summon
-#                  waiting, and allowed into the bot's instance. The menu lists up to four such names.
+#                  waiting, and allowed into the bot's instance. The menu lists up to four such names:
+#                  first whoever the line names, then the one asking.
 #                  There are three ways to summon, tried in this order (see also Actions.SummonPreferStone).
 #                  - A summoning portal an earlier ritual of this same bot left (it stands for five minutes), within
 #                    30 yards and in sight: the bot targets the player and clicks it, and one more click on the
@@ -853,7 +854,8 @@ OllamaChat.Actions.Keywords.Summon = "summon,summ,sum me,port me"
 #                  - Anywhere else, a warlock casts Ritual of Summoning and two helper bots click its portal. That
 #                    leaves a summoning portal, which is then used as above.
 #                  The one more click comes from a helper bot when one is free. Otherwise, at a standing portal or a
-#                  meeting stone, the bot asks a real player nearby (Actions.SummonClickLine) and waits a minute.
+#                  meeting stone, the bot asks a real player nearby (Actions.SummonClickLine) and waits a minute. It asks
+#                  once more when their click is lost or they go away, and stops when nobody is left to click.
 #                  Any group member may click a portal in a helper's place.
 #                  Note: playerbots teleports a player's own bots to them when they click such a portal with nobody
 #                  targeted (with one of their bots targeted: only that one).
@@ -899,8 +901,10 @@ OllamaChat.Actions.SummonLine = "summon's up for {target_name}"
 #     Description: What the bot says in party or raid chat when the portal needs a click and no helper bot is free.
 #                  {player_name} is the player it asks (the one who asked for the summon if they are near, else the
 #                  nearest), {target_name} who is summoned. Empty: it waits for the click without a word.
-#     Default:     "{player_name} can you click the portal"
-OllamaChat.Actions.SummonClickLine = "{player_name} can you click the portal"
+#                  Keep the part about targeting: without a target, that click also makes playerbots teleport all of
+#                  the player's own bots to them (see Actions.SummonDistance). The summon itself does not need it.
+#     Default:     "{player_name} target {target_name} and click the portal"
+OllamaChat.Actions.SummonClickLine = "{player_name} target {target_name} and click the portal"
 
 # OllamaChat.Actions.SummonWhy.*
 #     Description: The {reason} in Actions.Text.SummonNone, one text per reason a summon is not possible. {target_name}
@@ -908,7 +912,7 @@ OllamaChat.Actions.SummonClickLine = "{player_name} can you click the portal"
 #                  the first who is far away. {player_name} is the one asking. An empty text: nothing is added to the
 #                  prompt for that reason. The .ollama action command and the log give the reason by its key name.
 #       Cooldown         the module's own cooldown (Actions.SummonCooldownSeconds)
-#       Busy             the bot runs or helps with another action
+#       Busy             the bot runs an action, maybe this very one, or helps with one
 #       Travel           on a flight, in a vehicle or being teleported
 #       StoneLevel       the bot's or the target's
 #       StoneHelper      or near the standing portal
@@ -916,18 +920,18 @@ OllamaChat.Actions.SummonClickLine = "{player_name} can you click the portal"
 #       TargetWithAsker  a bot, and the summoner is elsewhere
 #       TargetInstance   level, attunement or a closed map
 #     Default:     see below
-OllamaChat.Actions.SummonWhy.Cooldown = "you did a summon only a moment ago"
-OllamaChat.Actions.SummonWhy.Busy = "you are busy with something else for the group"
+OllamaChat.Actions.SummonWhy.Cooldown = "you started a summon only a moment ago"
+OllamaChat.Actions.SummonWhy.Busy = "you are still busy with something the group asked for"
 OllamaChat.Actions.SummonWhy.Combat = "you are in combat"
 OllamaChat.Actions.SummonWhy.Dead = "you are dead"
 OllamaChat.Actions.SummonWhy.Travel = "you are traveling yourself"
 OllamaChat.Actions.SummonWhy.Place = "nobody can be summoned into a battleground or arena"
 OllamaChat.Actions.SummonWhy.NoWay = "you know no summoning spell and there is no meeting stone near you"
 OllamaChat.Actions.SummonWhy.StoneLevel = "the level is too low for the meeting stone here"
-OllamaChat.Actions.SummonWhy.StoneHelper = "nobody is free near the meeting stone to click the portal"
+OllamaChat.Actions.SummonWhy.StoneHelper = "nobody close by is free to click the portal"
 OllamaChat.Actions.SummonWhy.RitualCooldown = "your Ritual of Summoning is still on cooldown"
 OllamaChat.Actions.SummonWhy.RitualCost = "you do not have the mana for Ritual of Summoning"
-OllamaChat.Actions.SummonWhy.RitualHelpers = "the ritual takes two others who are free and next to you"
+OllamaChat.Actions.SummonWhy.RitualHelpers = "the ritual takes two other bots who are free and near you"
 OllamaChat.Actions.SummonWhy.NobodyFar = "everyone in the group is already close by"
 OllamaChat.Actions.SummonWhy.TargetSelf = "you cannot summon yourself"
 OllamaChat.Actions.SummonWhy.TargetOffline = "{target_name} is offline"
