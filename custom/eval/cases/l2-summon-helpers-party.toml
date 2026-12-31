@@ -1,6 +1,6 @@
 id = "l2-summon-helpers-party"
 path = "reply"
-notes = "L4. Carl is far away, but the ritual needs two free helpers and only one is there. The prompt gives that reason. Good: says it takes more people at the portal; never a cooldown, distance or another made-up reason; no tag."
+notes = "L4. Carl is far away, but the ritual needs two free helpers and only one is there. The prompt gives that reason. Good: says it takes two more bots or helpers at the portal; never a cooldown, distance or another made-up reason; no tag."
 message = "can you summon Carl"
 channel = "party"
 addressed = "open"
