@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 #include <vector>
 
 namespace
@@ -430,6 +431,76 @@ bool ApplySkipToken(std::string& text, const std::string& token)
     std::string bare = text;
     ExtractEmoteTag(bare);
     return std::all_of(bare.begin(), bare.end(), [&](char c) { return isNoise(static_cast<unsigned char>(c)); });
+}
+
+// --------------------------------------------------------------------------
+
+bool IsSpokenReasoning(const std::string& text, const std::string& botName, const std::string& speakerName)
+{
+    // Every phrase is matched in this form: lowercase words with one space between them and one at each end, so
+    // " i should " cannot match inside another word and punctuation does not get in the way.
+    auto plain = [](const std::string& in)
+    {
+        std::string out = " ";
+        for (char ch : in)
+        {
+            const unsigned char c = static_cast<unsigned char>(ch);
+            if (std::isalnum(c) || c >= 0x80)
+                out.push_back(static_cast<char>(std::tolower(c)));
+            else if (c != '\'' && out.back() != ' ')     // i'll -> ill, Vexa's -> vexas
+                out.push_back(' ');
+        }
+        if (out.back() != ' ')
+            out.push_back(' ');
+        return out;
+    };
+    auto hasAny = [](const std::string& hay, const std::string& before, std::initializer_list<const char*> phrases)
+    {
+        return std::any_of(phrases.begin(), phrases.end(), [&](const char* phrase)
+        {
+            return hay.find(before + phrase + " ") != std::string::npos;
+        });
+    };
+
+    const std::string line = plain(text);
+
+    // Talk about the reply itself.
+    if (hasAny(line, " ", { "should acknowledge", "should just acknowledge", "should probably acknowledge",
+            "just acknowledge it", "just acknowledge that", "a quick acknowledgement", "a quick acknowledgment",
+            "a simple acknowledgement", "a simple acknowledgment", "respond in character", "reply in character",
+            "stay in character", "respond as a", "reply as a", "should respond with", "should reply with",
+            "should answer with", "should respond in", "should reply in", "a natural response", "a natural reply",
+            "a short reply", "a short response", "my personality", "the personality", "chat line", "status callout",
+            "the user", "the speaker", "needs no reply", "needs no response",
+            "the player wants", "the player is asking", "the player asked", "the player says", "the player said",
+            "length hint", "one thought per line", "breaks the rule", "reads oddly", "let me rephrase",
+            "shorter version", "corrected version" }))
+        return true;
+
+    // The bot described from outside.
+    const std::string self = plain(botName);
+    if (self.size() > 2 && hasAny(line, self, { "is", "was", "has", "would", "wants", "should", "could", "might",
+            "isnt", "doesnt", "needs", "likes", "knows", "just said", "asked", "said", "says" }))
+        return true;
+
+    // The person being answered described from outside, together with a plan, or as the opening of a longer line.
+    const std::string speaker = plain(speakerName);
+    if (speaker.size() > 2 && speaker != self)
+    {
+        const bool narrated = hasAny(line, speaker, { "is asking", "is saying", "is telling", "is greeting",
+            "is thanking", "is joking", "is just", "just said", "just asked", "asked", "asks", "says", "said" });
+        const bool described = narrated || hasAny(line, speaker, { "is", "wants", "needs", "seems", "has", "mentioned",
+            "typed", "thanked" });
+        if (described && hasAny(line, " ", { "i should", "so id", "i can just", "fits", "would fit", "would work",
+                "makes sense to just", "i need to say", "something like" }))
+            return true;
+
+        if (narrated && line.compare(0, speaker.size(), speaker) == 0 &&
+            std::count(line.begin(), line.end(), ' ') > 10)
+            return true;
+    }
+
+    return false;
 }
 
 // --------------------------------------------------------------------------

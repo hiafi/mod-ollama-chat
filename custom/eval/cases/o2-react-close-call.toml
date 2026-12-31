@@ -1,0 +1,42 @@
+id = "o2-react-close-call"
+path = "reaction"
+notes = "O2. A boss kill that was close. Good: a word or a few (rip, gz, that was close). Bad: a speech."
+channel = "party"
+
+[bot]
+name = "Brannoc"
+level = 24
+class = "warrior"
+race = "Dwarf"
+gender = "Male"
+role = "protection warrior"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "The Deadmines"
+zone = "Westfall"
+map = "Deadmines"
+personality = "PARANOID"
+
+[player]
+name = "Lilia"
+level = 24
+class = "priest"
+race = "Human"
+gender = "Female"
+role = "holy priest"
+faction = "Alliance"
+guild = "No Guild"
+gold = 12
+group_status = "In a group"
+distance = 5.0
+
+[reaction]
+event = "your group killed Mr. Smite"
+also = ["it was close, the healer Lilia was out of mana"]
+
+[event]
+actor_name = "Garn"
+kind = "defeated"
+event_detail = "Mr. Smite"

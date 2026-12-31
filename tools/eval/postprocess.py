@@ -432,6 +432,74 @@ def process_llm_response(raw: str, bot_name: str, *, strip_markdown_on: bool = T
 
 
 # ---------------------------------------------------------------------------
+# Spoken reasoning: IsSpokenReasoning (src/mod-ollama-chat_response.cpp). The phrase lists are the C++ ones; a test
+# compares them.
+# ---------------------------------------------------------------------------
+
+_REASON_META = (
+    "should acknowledge", "should just acknowledge", "should probably acknowledge", "just acknowledge it",
+    "just acknowledge that", "a quick acknowledgement", "a quick acknowledgment", "a simple acknowledgement",
+    "a simple acknowledgment", "respond in character", "reply in character", "stay in character", "respond as a",
+    "reply as a", "should respond with", "should reply with", "should answer with", "should respond in",
+    "should reply in", "a natural response", "a natural reply", "a short reply", "a short response",
+    "my personality", "the personality", "chat line", "status callout", "the user", "the speaker", "needs no reply",
+    "needs no response", "the player wants", "the player is asking", "the player asked", "the player says",
+    "the player said", "length hint", "one thought per line", "breaks the rule", "reads oddly",
+    "let me rephrase", "shorter version", "corrected version",
+)
+_REASON_SELF = (
+    "is", "was", "has", "would", "wants", "should", "could", "might", "isnt", "doesnt", "needs", "likes", "knows",
+    "just said", "asked", "said", "says",
+)
+_REASON_NARRATED = (
+    "is asking", "is saying", "is telling", "is greeting", "is thanking", "is joking", "is just", "just said",
+    "just asked", "asked", "asks", "says", "said",
+)
+_REASON_DESCRIBED = (
+    "is", "wants", "needs", "seems", "has", "mentioned", "typed", "thanked",
+)
+_REASON_PLAN = (
+    "i should", "so id", "i can just", "fits", "would fit", "would work", "makes sense to just", "i need to say",
+    "something like",
+)
+
+
+def _plain(text: str) -> str:
+    """Lowercase words with one space between them and one at each end; apostrophes vanish."""
+    out = bytearray(b" ")
+    for c in text.encode("utf-8"):
+        if _is_word_byte(c):
+            out += _lower(bytes([c]))
+        elif c != 0x27 and out[-1] != 32:
+            out.append(32)
+    if out[-1] != 32:
+        out.append(32)
+    return out.decode("utf-8", "replace")
+
+
+def is_spoken_reasoning(text: str, bot_name: str, speaker_name: str) -> bool:
+    line = _plain(text)
+
+    def has_any(before: str, phrases) -> bool:
+        return any(before + p + " " in line for p in phrases)
+
+    if has_any(" ", _REASON_META):
+        return True
+    me = _plain(bot_name)
+    if len(me) > 2 and has_any(me, _REASON_SELF):
+        return True
+    speaker = _plain(speaker_name)
+    if len(speaker) > 2 and speaker != me:
+        narrated = has_any(speaker, _REASON_NARRATED)
+        described = narrated or has_any(speaker, _REASON_DESCRIBED)
+        if described and has_any(" ", _REASON_PLAN):
+            return True
+        if narrated and line.startswith(speaker) and line.count(" ") > 10:
+            return True
+    return False
+
+
+# ---------------------------------------------------------------------------
 # Bot actions: OllamaActions_ExtractTag (src/mod-ollama-chat_actions.cpp)
 # ---------------------------------------------------------------------------
 

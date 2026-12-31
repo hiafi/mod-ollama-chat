@@ -1,0 +1,29 @@
+id = "o2-open-guild-news"
+path = "opener"
+notes = "O2. Guild chat, a guildmate's news. Good: one question that can be answered. Bad: a comment nobody can answer."
+channel = "guild"
+
+[bot]
+name = "Corwen"
+level = 24
+class = "paladin"
+race = "Human"
+gender = "Male"
+role = "retribution paladin"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "Sentinel Hill"
+zone = "Westfall"
+map = "Eastern Kingdoms"
+personality = "HEROIC_LEADER"
+
+[opener]
+kind = "GuildNews"
+place = "Westfall"
+event_text = "Lilia hit level 24"
+
+[random]
+env_template = "OllamaChat.EnvCommentGuildMemberOnline"
+env_vars = { member_name = "Lilia", member_class = "priest", member_level = 24 }

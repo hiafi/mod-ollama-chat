@@ -23,7 +23,7 @@ One `*.toml` per situation in `--cases`. `tools/eval/cases-example/` has four.
 
 ```toml
 id = "reply-lead-the-way"       # unique
-path = "reply"                  # reply | random | event
+path = "reply"                  # reply | random | event | opener | reaction
 notes = "free text, shown in the report"
 message = "whats the command to have you lead the way?"          # reply only
 history = [ { player = "...", bot = "..." } ]                    # reply only, optional
@@ -36,6 +36,8 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
 [player]   # reply only: name, level, class, race, gender, role, faction, guild, group_status, gold, distance
 [event]    # event only: actor_name, kind, event_detail
 [random]   # random only: environment_info (text), or env_template + env_vars; optional variation
+[opener]   # opener only: kind, place, quest_name, event_text, player_message
+[reaction] # reaction only: event, also = [...], and for the bot that joins in: speaker_name, line
 ```
 
 * `channel`, `addressed` and `situation` fill `{chat_channel}`, `{addressed}` and `{situation}` the way
@@ -78,6 +80,13 @@ situation = "in Deadmines; not in combat; speaker Lilia: healer, 100% HP, 8% man
   `guild_leave`, `guild_promotion`, `guild_demotion`, `guild_achievement`, `guild_level_up`,
   `guild_dungeon_complete` (the `GuildEventType*` keys). Aliases: `loot` = `got_item`, `level_up` =
   `leveled_up`, `quest` = `completed_quest`, `pvp_kill` = `defeated_player`, `death` = `died`.
+* `path = "opener"`: `kind` names an `Opener.*` list (`AskPlayer`, `AskRun`, `General`, ...); one entry is picked and
+  filled from the bot, the optional `[player]` and the other `[opener]` fields. `path = "reaction"`: `event` and `also`
+  are written as `EventText` in `src/mod-ollama-chat_rooms.cpp` writes them ("Garn died", "you got Smite's Mighty
+  Hammer"). When the config has `Opener.Enable` or `Reaction.Enable` off, the case renders its `[random]` or `[event]`
+  table instead, so a baseline without the feature shows what the module says today.
+* `answers = "..."` (reply): what the bot had said to the room and this message answers. It fills
+  `Addressed.AfterOpener` when the config remembers such lines, and is ignored when it does not.
 * Optional per-case blocks, standing in for state the C++ reads from the game: `snapshot` (text, required when
   `EnableChatBotSnapshotTemplate = 1`), `memories = [{ text, importance }]`, `relationships = [{ name, description }]`,
   `sentiment` (float), `roleplay_voice` (text, required when `Roleplay.Enable = 1`).
@@ -94,7 +103,18 @@ CASUAL = "Relaxed, types in lowercase..."
 GLITCHED_AI = { prompt = "Respond in fragmented...", manual_only = true }
 ```
 
-A table without `prompt`, with an unknown field, or with a non-string prompt is an error naming the key.
+An entry can also be split into how the bot types and what it likes to talk about:
+
+```toml
+CHEF = { style = "Friendly, plain lowercase.", interests = "cooking and fishing", keywords = ["cook", "recipe"], weight = 100 }
+```
+
+`style` is sent every time; `interests` only when the message (or topic, or event detail) contains one of the
+`keywords`, or with the chance `Personality.InterestChance`. `prompt` defaults to the style. `weight` (default 100) is
+the share in the random assignment to bots. `personalities_to_sql.py` writes the extra columns only when a file uses
+them; the table then needs the columns `style`, `interests`, `interest_keywords` and `weight`.
+
+A table without `prompt` or `style`, with an unknown field, or with a non-string prompt is an error naming the key.
 `sql_to_personalities.py` writes this form for `manual_only = 1` rows.
 
 * `--baseline-personalities <file>`: the baseline variant uses this file, the candidate uses `--personalities`.
@@ -120,8 +140,12 @@ A table without `prompt`, with an unknown field, or with a non-string prompt is 
 | random-chatter prompt, variations | `BuildRandomChatterPrompt` in `src/mod-ollama-chat_random.cpp` |
 | topic text (`EnvComment*`) | `LoadEnvCommentVector` in `config.cpp`, the gatherers in `src/mod-ollama-chat_topics.cpp` |
 | event prompt | `OllamaBotEventChatter::BuildPrompt` in `src/mod-ollama-chat_events.cpp` |
+| openers and reactions | `AskOpener`, `AskReaction`, `AddTopic`, `EventText` in `src/mod-ollama-chat_rooms.cpp`; when they fire is not modeled |
 | memory and relationship blocks | `Memory_BuildPromptSection` |
 | gesture hint | `Expression_BuildGesturePrompt` |
+| personality text | `BuildPersonalityText` in `src/mod-ollama-chat_personality.cpp` |
+| length hint | `BuildLengthHint` in `src/mod-ollama-chat_style.cpp` |
+| spoken reasoning filter | `IsSpokenReasoning` in `src/mod-ollama-chat_response.cpp` |
 | retrieval | `src/mod-ollama-chat_rag.cpp`, reply path only |
 | request and response | `BuildOllamaRequest`/`ParseGenerateBody`, `BuildOpenAIRequest`/`ParseOpenAIBody`, `BuildAnthropicRequest`/`ParseAnthropicBody`, `OllamaBuildRequestHeaders`, the 429/503/529 back-off in `QueryOllama` |
 | channel and addressing phrases | `ChatChannelPhrase`, `AddressedPhrase` in `src/mod-ollama-chat_handler.cpp` |
@@ -137,7 +161,10 @@ Think mode is always off, as in the module's defaults.
 skip: no line, not a failure, shown as `_(skip)_` in the report, and counted in `skipped` / `skip_pct` (skipped samples
 over all answered samples) next to the other metrics; a token inside a longer reply is removed and the rest scored as a
 reply. `confused_pct` is the share of replies that open with `what`/`huh`/`wdym` or say they do not understand: the
-sign of a bot that took a callout for a question.
+sign of a bot that took a callout for a question. `second_clause_pct` is the share with two or more words, a break
+(punctuation or a joining word) and three or more words after it. `interest_pct` is the share that brings up the
+personality's interest unasked: a keyword of the candidate's personality that is in the line but not in the prompt's
+message or topic. Replies dropped by `RejectReasoning` are shown but not scored.
 
 `raw.jsonl` has one line per sample: case, variant, sample, prompt hash (not the prompt), system-prompt hash, raw and
 processed reply, token usage, latency, status, error and - for the reply path - the retrieved RAG ids and scores

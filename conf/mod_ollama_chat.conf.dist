@@ -354,6 +354,8 @@ OllamaChat.Party.TankPickWeight = 1
 # OllamaChat.BlacklistCommands
 #     Description: A comma-separated list of command prefixes that should be ignored by AI bots.
 #                  If a message starts with any of these prefixes, the bot will not respond.
+#                  Exception: while a bot's opener (OllamaChat.Opener.Enable) waits for its first answer, that bot
+#                  also answers a player's line that starts with a lowercase entry ("quest is done").
 #     Default:     
 OllamaChat.BlacklistCommands = autogear,talents,reset botAI,summon,release,revive,leave,attack,follow,flee,stay,runaway,grind,disperse,give leader,spells,cast ,quests,accept,drop,talk,reset,ss ,trainer,rti,rtsc,do ,ll ,e ,ue ,nc ,open,destroy,s ,b ,bank,gb ,u ,co ,ELVUI_VERSIONCHK,Asked,DPSMate_,LibGroupTalents,BLT,oRA3,Skada,HealBot,hbComms,questie,pfQuest,DBMv4-Ver,BWVQ3,add,remove,reset ai,report,state,help,log,stats,tank,offtank,healer,cc ,damage,boost,passive,defensive,aggressive,stay,guard,free,follow,assist,pet,stance,formation,rpg,emote,cheer,applaud,drink,eat,dance,attackers,reset instances,home,zone,who ,pos ,tele,grind,loot,quest,trainer,travel,teleport,homebind,unfollow,invite,uninvite,join,leave,leader,ready,release,save,update,reset talents,gear,trade,mail,ah ,ahscan,ahbid,ahbuy,ahsell,ahcancel,bag,repair,vendor,train,spells,reset spells,learn,unlearn,cast,uncast,use ,move,go ,look,stop,turn,face,wait,party,followleader,stayleader,moveleader,info,distance,debug,reset path,reset state,reset all,reset dungeon,reset raid,zone info,LHC40,RECOUNT,GTFO_v,Altoholic,DS_,DataStore
 
@@ -468,6 +470,12 @@ OllamaChat.RandomChatterQuestionVariations = "Ask if others think this zone is d
 #     Default:     1 (true)
 OllamaChat.EnableEventChatter = 1
 
+# OllamaChat.EventChatterSay
+#     Description: Whether a bot that shares no group with a real player may comment on an event in /say (1) or keeps
+#                  quiet (0). Party and guild event lines are not affected.
+#     Default:     1 (true)
+OllamaChat.EventChatterSay = 1
+
 # OllamaChat.EventChatterRealPlayerDistance
 #     Description: The maximum distance (in game units) a real player must be within to trigger event-based bot chatter.
 #     Default:     40.0
@@ -539,6 +547,19 @@ OllamaChat.EnableRPPersonalities = 0
 #     Default:     Talk like a standard WoW player.
 OllamaChat.DefaultPersonalityPrompt = "Speak like a real WoW player. Stay in character and use casual in-game tone."
 
+# OllamaChat.Personality.InterestChance
+#     Description: A personality template can split how the bot types (column style) from what it likes to talk about
+#                  (columns interests and interest_keywords). The style is part of every prompt. The interests are
+#                  added when the message contains one of the keywords, and otherwise with this chance (0-100).
+#                  Templates without a style use their whole prompt every time, as before.
+#     Default:     17
+OllamaChat.Personality.InterestChance = 17
+
+# OllamaChat.Personality.InterestTemplate
+#     Description: The sentence that carries the interests. Placeholder: {interests}
+#     Default:     You like to talk about {interests}.
+OllamaChat.Personality.InterestTemplate = " You like to talk about {interests}."
+
 # --------------------------------------------
 # CONVERSATION HISTORY AND SNAPSHOT SYSTEM
 # --------------------------------------------
@@ -589,6 +610,11 @@ OllamaChat.ChatHistoryLineTemplate = "{player_name} said: {player_message}\nYou 
 #   Description: Format for footer in conversation history context.
 #   Placeholders (named): {player_name} {player_message}
 OllamaChat.ChatHistoryFooterTemplate = "NEW MESSAGE from {player_name}: {player_message}"
+
+# OllamaChat.ChatHistoryOpenerTemplate
+#     Description: Replaces ChatHistoryLineTemplate for a line the bot said on its own to the group or channel and that
+#                  this player then answered. Placeholders: {player_name}, {bot_reply}
+OllamaChat.ChatHistoryOpenerTemplate = "You said to everyone: {bot_reply}\n"
 
 # OllamaChat.ChatBotSnapshotTemplate
 #   Description: The template string for the context snapshot of the bot's surroundings and status.
@@ -671,6 +697,11 @@ OllamaChat.Addressed.Named = "They named you."
 OllamaChat.Addressed.Conversation = ""
 OllamaChat.Addressed.Whisper = ""
 OllamaChat.Addressed.NotAimed = "It was not aimed at anyone in particular."
+
+# OllamaChat.Addressed.AfterOpener
+#   Description: What {addressed} says when the bot had just said something to the whole group or channel and this line
+#                is the first one after it (see OllamaChat.RoomLines.Remember). Placeholder: {bot_line}
+OllamaChat.Addressed.AfterOpener = "Shortly before, you had said here: '{bot_line}'. This line is probably the answer to that."
 
 # OllamaChat.SituationTemplate
 #   Description: Fills {situation} in ChatPromptTemplate with a compact line built from live game state, so a bot can
@@ -1562,9 +1593,218 @@ OllamaChat.TypingSimulationMaxDelay = 8000
 
 ###############################################################################
 #
+#   OLLAMA CHAT - LINE LENGTH
+#
+###############################################################################
+
+#    OllamaChat.LengthHint.Enable
+#        End every prompt with a length picked at random, so lines vary the
+#        way real chat does instead of all using the full length allowed.
+#        Default: 0
+OllamaChat.LengthHint.Enable = 0
+
+#    OllamaChat.LengthHint.Reply
+#    OllamaChat.LengthHint.Opener
+#    OllamaChat.LengthHint.Reaction
+#        Weights for a short, a medium and a long line, in that order, for
+#        answers, for lines that open a conversation, and for reactions to
+#        events. An answer to a question is never given the short length.
+#        Defaults: 35,45,20 / 0,60,40 / 70,30,0
+OllamaChat.LengthHint.Reply = 35,45,20
+OllamaChat.LengthHint.Opener = 0,60,40
+OllamaChat.LengthHint.Reaction = 70,30,0
+
+#    OllamaChat.LengthHint.ShortText
+#    OllamaChat.LengthHint.MediumText
+#    OllamaChat.LengthHint.LongText
+#        What the prompt says for each length.
+OllamaChat.LengthHint.ShortText = "Length: 1 to 3 words."
+OllamaChat.LengthHint.MediumText = "Length: 4 to 8 words, one thought."
+OllamaChat.LengthHint.LongText = "Length: 9 to 15 words, one sentence."
+
+###############################################################################
+#
+#   OLLAMA CHAT - OPENERS AND REACTIONS
+#
+#   Lines a bot says to a group, a zone channel or a guild rather than to one
+#   person. None of this makes an LLM call without a real player to hear it.
+#
+###############################################################################
+
+#    OllamaChat.RoomLines.Remember
+#        A bot remembers what it last said to the room on its own (random
+#        chatter, event lines). When a player speaks there soon after, that bot
+#        answers, and its prompt says what it had said. Always on for openers
+#        and reactions.
+#        Default: 0
+OllamaChat.RoomLines.Remember = 0
+
+#    OllamaChat.RoomLines.AnswerWindow
+#        For how many seconds a player's line counts as the answer.
+#        Default: 180
+OllamaChat.RoomLines.AnswerWindow = 180
+
+#    OllamaChat.RoomLines.FollowTurns
+#        How many of the player's lines go to that bot before the usual pick
+#        among the bots applies again. Naming another bot always overrides it.
+#        It answers them in a fight too, whatever DisableRepliesInCombat says.
+#        Default: 3
+OllamaChat.RoomLines.FollowTurns = 3
+
+#    OllamaChat.Opener.Enable
+#        After a silence one bot starts a conversation: a question about the
+#        player, the run or something that happened. In a group this replaces
+#        random chatter in party chat.
+#        Default: 0
+OllamaChat.Opener.Enable = 0
+
+#    OllamaChat.Opener.InParty
+#    OllamaChat.Opener.InGeneral
+#    OllamaChat.Opener.InGuild
+#        Where. InGeneral and InGuild apply to a player who is in no group: the
+#        General channel of the zone, and the player's guild.
+#        Default: 1
+OllamaChat.Opener.InParty = 1
+OllamaChat.Opener.InGeneral = 1
+OllamaChat.Opener.InGuild = 1
+
+#    OllamaChat.Opener.FirstDelayMin
+#    OllamaChat.Opener.FirstDelayMax
+#        The first opener of a dungeon or raid run comes this many seconds after
+#        entering, once per run, as soon as chat has been quiet for QuietGap
+#        seconds and nobody is fighting. If a player has already said something in
+#        this run, it follows SilenceMin and SilenceMax instead.
+#        Defaults: 30, 90, 30
+OllamaChat.Opener.FirstDelayMin = 30
+OllamaChat.Opener.FirstDelayMax = 90
+OllamaChat.Opener.QuietGap = 30
+
+#    OllamaChat.Opener.SilenceMin
+#    OllamaChat.Opener.SilenceMax
+#        Seconds without any line in the group before the next opener, picked at
+#        random in this range. Doubled after two openers in a row that no player
+#        answered.
+#        Defaults: 300, 480
+OllamaChat.Opener.SilenceMin = 300
+OllamaChat.Opener.SilenceMax = 480
+
+#    OllamaChat.Opener.ChannelSilenceMin
+#    OllamaChat.Opener.ChannelSilenceMax
+#        The same for General and guild chat.
+#        Defaults: 600, 900
+OllamaChat.Opener.ChannelSilenceMin = 600
+OllamaChat.Opener.ChannelSilenceMax = 900
+
+#    OllamaChat.Opener.InterestChance
+#        Chance in percent that the personality's interests are in the prompt of
+#        an opener (see OllamaChat.Personality.InterestChance).
+#        Default: 50
+OllamaChat.Opener.InterestChance = 50
+
+#    OllamaChat.Opener.PromptTemplate
+#        Placeholders: {bot_name}, {bot_level}, {bot_class}, {bot_race},
+#        {bot_gender}, {bot_role}, {bot_faction}, {bot_area}, {bot_zone},
+#        {bot_map}, {bot_personality}, {bot_personality_name}, {chat_channel},
+#        {situation}, and {opener}, one entry of the lists below.
+OllamaChat.Opener.PromptTemplate = "You are {bot_name}, a level {bot_level} {bot_race} {bot_class} ({bot_role}, {bot_faction}) in {bot_area}, {bot_zone}. Your personality: {bot_personality} It has been quiet for a while and you start a conversation {chat_channel}. {opener} Write one line the others can answer."
+
+#    OllamaChat.Opener.AskPlayer, AskRun, AskWorld, AskQuest, AskRecent, FollowUp
+#        What an opener in a group is about, entries separated by |. AskRun is
+#        used in a dungeon or raid, AskWorld elsewhere; AskQuest when the player
+#        has an unfinished quest for this place; AskRecent when something
+#        happened in the group lately; FollowUp when the player told the bot
+#        something earlier. An empty list turns that kind off.
+#        Placeholders: {player_name}, {player_level}, {player_class},
+#        {player_role}, {place}, {quest_name}, {event_text}, {player_message},
+#        {bot_level}, {bot_class}, {bot_role}.
+OllamaChat.Opener.AskPlayer = "Ask {player_name} how they like playing a {player_role} so far.|Ask {player_name} what piece of gear they are still after.|Ask {player_name} what they plan to do after this.|Ask {player_name} whether this is their main character.|Ask {player_name} which professions they have.|Ask {player_name} what made them pick a {player_class}."
+OllamaChat.Opener.AskRun = "Ask {player_name} whether they have been in {place} before.|Ask whether anyone is hoping for a drop from {place}.|Ask whether anyone has quests to finish in {place}.|Ask {player_name} whether they want to clear everything here or go straight for the bosses.|Ask which part of {place} people like least."
+OllamaChat.Opener.AskWorld = "Ask {player_name} what they are doing in {place}.|Ask what the group wants to do next.|Ask {player_name} whether they know {place} well.|Ask whether anyone feels like running a dungeon later."
+OllamaChat.Opener.AskQuest = "{player_name} still has the quest {quest_name} to finish here. Ask how far along it is.|{player_name} is on the quest {quest_name}. Ask whether you should do that one next.|Ask {player_name} what is left to do for the quest {quest_name}."
+OllamaChat.Opener.AskRecent = "A little while ago {event_text}. Ask a question about it.|You are still thinking about it: {event_text}. Bring it up and ask {player_name} what they made of it."
+OllamaChat.Opener.FollowUp = "Earlier {player_name} told you: '{player_message}'. Pick that up again and ask how it went or what came of it."
+
+#    OllamaChat.Opener.General, GeneralQuest, Guild, GuildNews
+#        The same for General and guild chat. GeneralQuest is used when the bot
+#        has an unfinished quest in this zone, GuildNews when a guildmate leveled
+#        up or got something. Placeholders: {place}, {quest_name}, {event_text},
+#        {bot_level}, {bot_class}, {bot_role}.
+OllamaChat.Opener.General = "Ask whether anyone wants to group up in {place}.|Ask which quests in {place} are worth doing.|Ask where people go after {place} at level {bot_level}.|Ask where the nearest place to repair is.|Ask whether anyone is up for a dungeon around level {bot_level}.|Ask how others deal with the mobs in {place} as a {bot_class}."
+OllamaChat.Opener.GeneralQuest = "You are on the quest {quest_name}. Ask whether anyone wants to do it together.|You are on the quest {quest_name} and not sure where to go for it. Ask.|You are on the quest {quest_name}. Ask whether it can be done alone."
+OllamaChat.Opener.Guild = "Ask what everyone is up to today.|Ask whether anyone wants to run a dungeon around level {bot_level}.|Ask what people are leveling at the moment.|Ask whether anyone needs a hand with something.|Ask which professions people in the guild have.|Ask who has plans for tonight."
+OllamaChat.Opener.GuildNews = "A little while ago {event_text}. Say something about it to them and ask what is next.|A little while ago {event_text}. Ask them how it went."
+
+#    OllamaChat.Reaction.Enable
+#        In a group with a real player, what happens in a fight is held until it
+#        is over and gets one short reaction to the most important event: a
+#        wipe, a boss kill, a death, loot (rare or better, or an uncommon item
+#        its new owner can use as an upgrade), and after those a level-up, a
+#        finished quest or a close call. This replaces the immediate event
+#        chatter for such a group: its bots comment on nothing else in party
+#        chat, strangers nearby included. Guild event lines still go to a guild
+#        with a real player online. Works with EnableEventChatter = 0 too.
+#        Default: 0
+OllamaChat.Reaction.Enable = 0
+
+#    OllamaChat.Reaction.Chance*
+#        Chance in percent of a reaction, by the most important event.
+#        SecondChance is the chance that another bot adds a line.
+#        Defaults: 100, 80, 50, 50, 25, 25
+OllamaChat.Reaction.ChanceWipe = 100
+OllamaChat.Reaction.ChanceBoss = 80
+OllamaChat.Reaction.ChanceDeath = 50
+OllamaChat.Reaction.ChanceLoot = 50
+OllamaChat.Reaction.ChanceOther = 25
+OllamaChat.Reaction.SecondChance = 25
+
+#    OllamaChat.Reaction.ExpireSeconds
+#        An event is forgotten this long after its fight ended. For a wipe, a
+#        boss kill or a death the clock stops while the group fights again.
+#        Default: 30
+OllamaChat.Reaction.ExpireSeconds = 30
+
+#    OllamaChat.Reaction.MaxHoldSeconds
+#        Nothing is held longer than this, fight or not.
+#        Default: 180
+OllamaChat.Reaction.MaxHoldSeconds = 180
+
+#    OllamaChat.Reaction.CooldownSeconds
+#        Shortest time between two reactions in a group. A wipe or a boss kill
+#        ignores it; anything else waits until it is over.
+#        Default: 15
+OllamaChat.Reaction.CooldownSeconds = 15
+
+#    OllamaChat.Reaction.OpenerHoldSeconds
+#        A reaction does not restart the silence an opener waits for, it only
+#        holds the opener back this long. A reaction a player answers does.
+#        Default: 120
+OllamaChat.Reaction.OpenerHoldSeconds = 120
+
+#    OllamaChat.Reaction.PromptTemplate
+#        Placeholders: those of Opener.PromptTemplate without {opener}, plus
+#        {event}, and {also} and {said}, which the two templates below fill.
+OllamaChat.Reaction.PromptTemplate = "You are {bot_name}, a level {bot_level} {bot_race} {bot_class} ({bot_role}) in {bot_area}. Your personality: {bot_personality} Just now {event}.{also}{said} Type a quick reaction {chat_channel}, the way players do: a word or a few."
+
+#    OllamaChat.Reaction.AlsoTemplate
+#        The other events of the same fight. Placeholder: {events}
+OllamaChat.Reaction.AlsoTemplate = " In the same fight: {events}."
+
+#    OllamaChat.Reaction.SecondTemplate
+#        For the bot that joins in. Placeholders: {speaker_name}, {line}
+OllamaChat.Reaction.SecondTemplate = " {speaker_name} already said: '{line}'. Do not repeat it."
+
+###############################################################################
+#
 #   OLLAMA CHAT - RESPONSE CLEANUP
 #
 ###############################################################################
+
+#    OllamaChat.RejectReasoning
+#        Drop a reply that is the model thinking out loud about what to say
+#        ("Leet wants water, so I should just acknowledge it") instead of a
+#        chat line. The bot stays quiet; an action tag in it still runs.
+#        Default: 0
+OllamaChat.RejectReasoning = 0
 
 #    OllamaChat.MaxReplyLength
 #        Maximum reply length in bytes. WoW chat is limited to 255; the reply

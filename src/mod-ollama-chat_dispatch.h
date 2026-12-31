@@ -3,6 +3,7 @@
 
 #include "mod-ollama-chat_capability.h"
 #include "mod-ollama-chat_handler.h"
+#include "mod-ollama-chat_rooms.h"
 
 #include "ObjectGuid.h"
 #include <string>
@@ -65,6 +66,12 @@ struct OllamaChatRequest
     uint8_t     chainDepth = 0;
     std::string scopeKey;
 
+    // A line said to the room rather than to someone (mod-ollama-chat_rooms.h).
+    OllamaLineRole role = OllamaLineRole::Reply;
+    uint32_t       roomLines = 0;               // opener: the room's line count when it was asked for
+    uint32_t       instanceId = 0;              // opener: the run it opens, 0 outside an instance
+    bool           isSecondReaction = false;
+
     // This line was aimed at this bot in particular -- whispered, named, or
     // said in a small party it belongs to -- rather than said to the room.
     // Decided on the world thread at submit time, where the Group is live, and
@@ -83,6 +90,7 @@ struct OllamaChatRequest
     // Resolved on the world thread before submission so the worker never has
     // to touch a Player to know these.
     std::string botName;
+    std::string targetName;       // the addressee, if any; filled in by OllamaDispatch_Submit
     std::string originMessage;    // the message being replied to, if any
 
     // OllamaChat.Actions: what the action menu in the prompt offered (no verbs = no menu). With a menu the worker
@@ -137,6 +145,7 @@ struct OllamaDispatchStats
     uint64_t totalDelivered;
     uint64_t totalDroppedQueueFull;
     uint64_t totalDroppedEmpty;
+    uint64_t totalDroppedReasoning;
     uint64_t totalDroppedGovernor;
     uint64_t totalSkipped;
     uint64_t totalFailed;

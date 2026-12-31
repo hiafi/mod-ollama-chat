@@ -48,15 +48,20 @@ struct OllamaActionOffer
     std::vector<std::string> summonNames;   // whom the menu offered to summon
 };
 
+// "in party chat": the words for {chat_channel}. World thread only.
+std::string OllamaChatChannelPhrase(ChatChannelSourceLocal source, std::string const& channelName);
+
 // Prompt builders. World thread only -- they read live world state.
 // `source`, `channelName`, `named` and `inConversation` say where the line was said, whether it named this bot and
 // whether the bot is already talking with the speaker; they fill {chat_channel} and {addressed} in
 // ChatPromptTemplate. `outActionsOffered`, when given, gets what is on the action menu the prompt carries, so the
-// worker takes [do:...] tags out of the reply and delivery acts only on what was offered.
+// worker takes [do:...] tags out of the reply and delivery acts only on what was offered. `answeredLine` is what the
+// bot had said to the room when the player's line is the answer to it.
 std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* player,
                               ChatChannelSourceLocal source = SRC_SAY_LOCAL,
                               std::string const& channelName = std::string(), bool named = false,
-                              bool inConversation = false, OllamaActionOffer* outActionsOffered = nullptr);
+                              bool inConversation = false, OllamaActionOffer* outActionsOffered = nullptr,
+                              std::string const& answeredLine = std::string());
 std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textEmote);
 
 // Bounded, distance-sorted snapshot helpers used by the prompt builders and

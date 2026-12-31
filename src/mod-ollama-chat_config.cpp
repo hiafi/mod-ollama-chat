@@ -411,6 +411,28 @@ std::unordered_map<uint64_t, std::string> g_BotPersonalityList;
 std::unordered_map<std::string, std::string> g_PersonalityPrompts;
 std::vector<std::string> g_PersonalityKeys;
 std::vector<std::string> g_PersonalityKeysRandomOnly;
+std::unordered_map<std::string, OllamaPersonalityTraits> g_PersonalityTraits;
+bool        g_PersonalityHasRollColumns = false;
+uint32_t    g_PersonalityInterestChance = 17;
+std::string g_PersonalityInterestTemplate;
+
+// --------------------------------------------
+// Length hint
+// --------------------------------------------
+OllamaRoomLinesConfig g_RoomLines;
+OllamaOpenerConfig    g_Opener;
+OllamaReactionConfig  g_Reaction;
+std::string           g_AddressedAfterOpener;
+std::string           g_ChatHistoryOpenerTemplate;
+bool                  g_EventChatterSay = true;
+bool                g_LengthHintEnable = false;
+OllamaLengthWeights g_LengthHintReply;
+OllamaLengthWeights g_LengthHintOpener;
+OllamaLengthWeights g_LengthHintReaction;
+std::string         g_LengthHintShortText;
+std::string         g_LengthHintMediumText;
+std::string         g_LengthHintLongText;
+bool                g_RejectReasoning = false;
 std::string g_DefaultPersonalityPrompt;
 
 // --------------------------------------------
@@ -599,6 +621,36 @@ uint32_t g_TypingSimulationBaseDelay = 1000;     // 1000ms base delay
 uint32_t g_TypingSimulationDelayPerChar = 250;
 uint32_t g_TypingSimulationMaxDelay     = 8000;   // 250ms per character (4 chars/sec)
 
+// True when `table` in the characters database has every one of `columns`.
+static bool CharacterTableHasColumns(char const* table, std::vector<std::string> const& columns)
+{
+    std::string list;
+    for (std::string const& column : columns)
+        list += (list.empty() ? "'" : ",'") + column + "'";
+
+    QueryResult result = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.columns "
+        "WHERE table_schema = DATABASE() AND table_name = '{}' AND column_name IN ({})", table, list);
+    return result && (*result)[0].Get<uint64>() == columns.size();
+}
+
+// "35,45,20": the weights of a short, medium and long line.
+static OllamaLengthWeights ParseLengthWeights(std::string const& key, std::string const& stock)
+{
+    std::vector<std::string> const parts = SplitString(sConfigMgr->GetOption<std::string>(key, stock), ',');
+    OllamaLengthWeights weights;
+    if (parts.size() != 3)
+    {
+        LOG_ERROR("module.ollamachat", "[Ollama Chat] {} needs three numbers (short,medium,long); no hint is given.",
+                  key);
+        return weights;
+    }
+
+    weights.brief  = Acore::StringTo<uint32>(parts[0]).value_or(0);
+    weights.medium = Acore::StringTo<uint32>(parts[1]).value_or(0);
+    weights.full   = Acore::StringTo<uint32>(parts[2]).value_or(0);
+    return weights;
+}
+
 // Load Bot Personalities from Database
 void LoadBotPersonalityList()
 {    
@@ -610,7 +662,24 @@ void LoadBotPersonalityList()
         return;
     }
 
-    QueryResult result = CharacterDatabase.Query("SELECT guid,personality FROM mod_ollama_chat_personality");
+    g_PersonalityHasRollColumns = CharacterTableHasColumns("mod_ollama_chat_personality", { "manual", "weighted" });
+
+    // Templates with different weights: a personality that was rolled without them (by an older build, whenever that
+    // ran) is not loaded, so the bot rolls a new one when it next speaks. One set by hand stays.
+    uint32 lowest = 0;
+    uint32 highest = 0;
+    for (std::string const& key : g_PersonalityKeysRandomOnly)
+    {
+        auto it = g_PersonalityTraits.find(key);
+        uint32 const weight = it == g_PersonalityTraits.end() ? 100 : it->second.weight;
+        lowest  = highest ? std::min(lowest, weight) : weight;
+        highest = std::max(highest, weight);
+    }
+    bool const reroll = g_PersonalityHasRollColumns && lowest != highest;
+
+    QueryResult result = CharacterDatabase.Query(reroll
+        ? "SELECT guid,personality FROM mod_ollama_chat_personality WHERE `manual` = 1 OR `weighted` = 1"
+        : "SELECT guid,personality FROM mod_ollama_chat_personality");
 
     if (!result)
     {
@@ -895,6 +964,22 @@ void LoadOllamaChatConfig()
 
     g_DefaultPersonalityPrompt        = sConfigMgr->GetOption<std::string>("OllamaChat.DefaultPersonalityPrompt", "");
 
+    g_PersonalityInterestChance       = sConfigMgr->GetOption<uint32_t>("OllamaChat.Personality.InterestChance", 17);
+    g_PersonalityInterestTemplate     = sConfigMgr->GetOption<std::string>("OllamaChat.Personality.InterestTemplate",
+        " You like to talk about {interests}.");
+
+    g_LengthHintEnable                = sConfigMgr->GetOption<bool>("OllamaChat.LengthHint.Enable", false);
+    g_LengthHintReply                 = ParseLengthWeights("OllamaChat.LengthHint.Reply", "35,45,20");
+    g_LengthHintOpener                = ParseLengthWeights("OllamaChat.LengthHint.Opener", "0,60,40");
+    g_LengthHintReaction              = ParseLengthWeights("OllamaChat.LengthHint.Reaction", "70,30,0");
+    g_LengthHintShortText             = sConfigMgr->GetOption<std::string>("OllamaChat.LengthHint.ShortText",
+        "Length: 1 to 3 words.");
+    g_LengthHintMediumText            = sConfigMgr->GetOption<std::string>("OllamaChat.LengthHint.MediumText",
+        "Length: 4 to 8 words, one thought.");
+    g_LengthHintLongText              = sConfigMgr->GetOption<std::string>("OllamaChat.LengthHint.LongText",
+        "Length: 9 to 15 words, one sentence.");
+    g_RejectReasoning                 = sConfigMgr->GetOption<bool>("OllamaChat.RejectReasoning", false);
+
     g_MaxConversationHistory          = sConfigMgr->GetOption<uint32_t>("OllamaChat.MaxConversationHistory", 5);
     g_ConversationHistorySaveInterval = sConfigMgr->GetOption<uint32_t>("OllamaChat.ConversationHistorySaveInterval", 10);
 
@@ -1133,6 +1218,42 @@ void LoadOllamaChatConfig()
 
     LoadPersonalityTemplatesFromDB();
 
+    g_RoomLines.remember     = sConfigMgr->GetOption<bool>("OllamaChat.RoomLines.Remember", false);
+    g_RoomLines.answerWindow = sConfigMgr->GetOption<uint32_t>("OllamaChat.RoomLines.AnswerWindow", 180);
+    g_RoomLines.followTurns  = sConfigMgr->GetOption<uint32_t>("OllamaChat.RoomLines.FollowTurns", 3);
+    g_AddressedAfterOpener   = sConfigMgr->GetOption<std::string>("OllamaChat.Addressed.AfterOpener", "");
+    g_ChatHistoryOpenerTemplate = sConfigMgr->GetOption<std::string>("OllamaChat.ChatHistoryOpenerTemplate", "");
+    g_EventChatterSay        = sConfigMgr->GetOption<bool>("OllamaChat.EventChatterSay", true);
+
+    g_Opener.enable            = sConfigMgr->GetOption<bool>("OllamaChat.Opener.Enable", false);
+    g_Opener.inParty           = sConfigMgr->GetOption<bool>("OllamaChat.Opener.InParty", true);
+    g_Opener.inGeneral         = sConfigMgr->GetOption<bool>("OllamaChat.Opener.InGeneral", true);
+    g_Opener.inGuild           = sConfigMgr->GetOption<bool>("OllamaChat.Opener.InGuild", true);
+    g_Opener.firstDelayMin     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.FirstDelayMin", 30);
+    g_Opener.firstDelayMax     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.FirstDelayMax", 90);
+    g_Opener.quietGap          = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.QuietGap", 30);
+    g_Opener.silenceMin        = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.SilenceMin", 300);
+    g_Opener.silenceMax        = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.SilenceMax", 480);
+    g_Opener.channelSilenceMin = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.ChannelSilenceMin", 600);
+    g_Opener.channelSilenceMax = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.ChannelSilenceMax", 900);
+    g_Opener.interestChance    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Opener.InterestChance", 50);
+    g_Opener.promptTemplate    = sConfigMgr->GetOption<std::string>("OllamaChat.Opener.PromptTemplate", "");
+
+    g_Reaction.enable          = sConfigMgr->GetOption<bool>("OllamaChat.Reaction.Enable", false);
+    g_Reaction.chanceWipe      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceWipe", 100);
+    g_Reaction.chanceBoss      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceBoss", 80);
+    g_Reaction.chanceDeath     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceDeath", 50);
+    g_Reaction.chanceLoot      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceLoot", 50);
+    g_Reaction.chanceOther     = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ChanceOther", 25);
+    g_Reaction.secondChance    = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.SecondChance", 25);
+    g_Reaction.expireSeconds   = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.ExpireSeconds", 30);
+    g_Reaction.maxHoldSeconds  = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.MaxHoldSeconds", 180);
+    g_Reaction.cooldownSeconds = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.CooldownSeconds", 15);
+    g_Reaction.openerHold      = sConfigMgr->GetOption<uint32_t>("OllamaChat.Reaction.OpenerHoldSeconds", 120);
+    g_Reaction.promptTemplate  = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.PromptTemplate", "");
+    g_Reaction.alsoTemplate    = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.AlsoTemplate", "");
+    g_Reaction.secondTemplate  = sConfigMgr->GetOption<std::string>("OllamaChat.Reaction.SecondTemplate", "");
+
     // Loads the environment random chatter message templates for each type.
     // Each config option is a pipe-separated list of string templates,
     // using {} as a placeholder for named substitutions.
@@ -1154,6 +1275,17 @@ void LoadOllamaChatConfig()
             return defaults;
         return result;
     };
+
+    g_Opener.askPlayer          = LoadEnvCommentVector("OllamaChat.Opener.AskPlayer");
+    g_Opener.askRun             = LoadEnvCommentVector("OllamaChat.Opener.AskRun");
+    g_Opener.askWorld           = LoadEnvCommentVector("OllamaChat.Opener.AskWorld");
+    g_Opener.askQuest           = LoadEnvCommentVector("OllamaChat.Opener.AskQuest");
+    g_Opener.askRecent          = LoadEnvCommentVector("OllamaChat.Opener.AskRecent");
+    g_Opener.followUp           = LoadEnvCommentVector("OllamaChat.Opener.FollowUp");
+    g_Opener.general            = LoadEnvCommentVector("OllamaChat.Opener.General");
+    g_Opener.generalQuest       = LoadEnvCommentVector("OllamaChat.Opener.GeneralQuest");
+    g_Opener.guild              = LoadEnvCommentVector("OllamaChat.Opener.Guild");
+    g_Opener.guildNews          = LoadEnvCommentVector("OllamaChat.Opener.GuildNews");
 
     g_EnvCommentCreature        = LoadEnvCommentVector("OllamaChat.EnvCommentCreature", { "" });
     g_EnvCommentGameObject      = LoadEnvCommentVector("OllamaChat.EnvCommentGameObject", { "" });
@@ -1375,8 +1507,15 @@ void LoadPersonalityTemplatesFromDB()
     g_PersonalityPrompts.clear();
     g_PersonalityKeys.clear();
     g_PersonalityKeysRandomOnly.clear();
+    g_PersonalityTraits.clear();
 
-    QueryResult result = CharacterDatabase.Query("SELECT `key`, `prompt`, `manual_only` FROM `mod_ollama_chat_personality_templates`");
+    // The split columns came later; without them every row is one block of text with the same weight.
+    bool const hasTraits = CharacterTableHasColumns("mod_ollama_chat_personality_templates",
+                                                    { "style", "interests", "interest_keywords", "weight" });
+    QueryResult result = CharacterDatabase.Query(hasTraits
+        ? "SELECT `key`, `prompt`, `manual_only`, `style`, `interests`, `interest_keywords`, `weight` "
+          "FROM `mod_ollama_chat_personality_templates`"
+        : "SELECT `key`, `prompt`, `manual_only` FROM `mod_ollama_chat_personality_templates`");
     if (!result)
     {
         LOG_ERROR("module.ollamachat", "[Ollama Chat] No personality templates found in the database!");
@@ -1390,6 +1529,16 @@ void LoadPersonalityTemplatesFromDB()
         bool manualOnly = (*result)[2].Get<bool>();
         
         g_PersonalityPrompts[key] = prompt;
+
+        if (hasTraits)
+        {
+            OllamaPersonalityTraits& traits = g_PersonalityTraits[key];
+            traits.style     = (*result)[3].Get<std::string>();
+            traits.interests = (*result)[4].Get<std::string>();
+            traits.keywords  = SplitString((*result)[5].Get<std::string>(), ',');
+            traits.weight    = (*result)[6].Get<uint32>();
+        }
+
         g_PersonalityKeys.push_back(key);
         
         // Only add to random pool if not manual_only

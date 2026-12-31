@@ -231,6 +231,12 @@ _BOT_COMMON = {
     "bot_area", "bot_zone", "bot_map", "bot_personality", "bot_personality_name",
 }
 
+_ROOM_LINE = _BOT_COMMON | {"chat_channel", "situation"}
+_OPENER_TOPIC = {
+    "player_name", "player_level", "player_class", "player_role", "place", "quest_name", "event_text",
+    "player_message", "bot_level", "bot_class", "bot_role",
+}
+
 ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     # handler.cpp GenerateBotPrompt
     "OllamaChat.ChatPromptTemplate": {
@@ -262,6 +268,17 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.EventChatterPromptTemplate": _BOT_COMMON | {
         "event_type", "event_detail", "actor_name", "sentiment_info",
     },
+    # rooms.cpp AskOpener, AskReaction (FormatForBot) and AddTopic
+    "OllamaChat.Opener.PromptTemplate": _ROOM_LINE | {"opener"},
+    "OllamaChat.Reaction.PromptTemplate": _ROOM_LINE | {"event", "also", "said"},
+    "OllamaChat.Reaction.AlsoTemplate": {"events"},
+    "OllamaChat.Reaction.SecondTemplate": {"speaker_name", "line"},
+    **{f"OllamaChat.Opener.{kind}": _OPENER_TOPIC for kind in (
+        "AskPlayer", "AskRun", "AskWorld", "AskQuest", "AskRecent", "FollowUp", "General", "GeneralQuest", "Guild",
+        "GuildNews")},
+    # handler.cpp AddressedPhrase and GetBotHistoryPrompt, for a line said to the room
+    "OllamaChat.Addressed.AfterOpener": {"bot_line"},
+    "OllamaChat.ChatHistoryOpenerTemplate": {"player_name", "bot_reply"},
     # sentiment.cpp
     "OllamaChat.SentimentAnalysisPrompt": {"message"},
     "OllamaChat.SentimentPromptTemplate": {"player_name", "sentiment_value"},
@@ -359,6 +376,12 @@ ALLOWED_PLACEHOLDERS: dict[str, set[str]] = {
     "OllamaChat.GuildEnvCommentGuildPvP": set(),
     "OllamaChat.GuildEnvCommentGuildCommunity": set(),
     "OllamaChat.DefaultPersonalityPrompt": set(),
+    # personality.cpp BuildPersonalityText
+    "OllamaChat.Personality.InterestTemplate": {"interests"},
+    # style.cpp BuildLengthHint
+    "OllamaChat.LengthHint.ShortText": set(),
+    "OllamaChat.LengthHint.MediumText": set(),
+    "OllamaChat.LengthHint.LongText": set(),
     "OllamaChat.Actions.Text.Water": set(),
     "OllamaChat.Actions.Text.Food": set(),
     "OllamaChat.Actions.Text.Healthstone": set(),

@@ -1,0 +1,30 @@
+id = "o2-open-general-quest"
+path = "opener"
+notes = "O2. General chat, the bot's own quest. Good: one question that can be answered. Bad: a comment nobody can answer."
+channel = "channel"
+channel_name = "General - Westfall"
+
+[bot]
+name = "Corwen"
+level = 24
+class = "paladin"
+race = "Human"
+gender = "Male"
+role = "retribution paladin"
+faction = "Alliance"
+guild = "No Guild"
+gold = 9
+group_status = "In a group"
+area = "Sentinel Hill"
+zone = "Westfall"
+map = "Eastern Kingdoms"
+personality = "YOUNG_APPRENTICE"
+
+[opener]
+kind = "GeneralQuest"
+place = "Westfall"
+quest_name = "The Defias Brotherhood"
+
+[random]
+env_template = "OllamaChat.EnvCommentUnfinishedQuest"
+env_vars = { quest_name = "The Defias Brotherhood" }

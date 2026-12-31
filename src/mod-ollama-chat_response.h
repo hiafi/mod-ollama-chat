@@ -53,6 +53,12 @@ std::string ClampReplyLength(const std::string& text, uint32_t maxLen);
 // does not match inside 'skipping'). An empty token never matches.
 bool ApplySkipToken(std::string& text, const std::string& token);
 
+// True when a cleaned-up reply is the model talking itself through what to say ("Lilia wants water, so I should just
+// acknowledge it ...") instead of a chat line. Looks for the bot naming itself in the third person, for talk about the
+// reply itself, and for the speaker being described while the bot plans. A line that merely uses a name is not one.
+// Worker-safe: reads no config.
+bool IsSpokenReasoning(const std::string& text, const std::string& botName, const std::string& speakerName);
+
 // Run the full pipeline. Returns an empty string only when nothing usable
 // survived, in which case the caller should skip the reply.
 //

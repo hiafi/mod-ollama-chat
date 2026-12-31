@@ -1,6 +1,7 @@
 #include "mod-ollama-chat_command.h"
 #include "mod-ollama-chat_actions.h"
 #include "mod-ollama-chat_config.h"
+#include "mod-ollama-chat_rooms.h"
 #include "mod-ollama-chat_sentiment.h"
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_api.h"
@@ -393,6 +394,8 @@ bool OllamaChatConfigCommand::HandleOllamaPersonalityGetCommand(ChatHandler* han
     
     handler->SendSysMessage(fmt::format("OllamaChat: Bot '{}' has personality '{}'", botName, personality));
     handler->SendSysMessage(fmt::format("  Prompt: {}", prompt));
+    if (auto it = g_PersonalityTraits.find(personality); it != g_PersonalityTraits.end() && !it->second.style.empty())
+        handler->SendSysMessage(fmt::format("  Style: {}  Interests: {}", it->second.style, it->second.interests));
     
     return true;
 }
@@ -489,9 +492,14 @@ bool OllamaChatConfigCommand::HandleOllamaStatusCommand(ChatHandler* handler)
                              (unsigned long long)dispatch.totalSubmitted,
                              (unsigned long long)dispatch.totalDelivered,
                              (unsigned long long)dispatch.totalFailed);
-    handler->PSendSysMessage("Dropped: {} queue-full, {} empty-after-cleanup, {} by governor",
+    OllamaRoomStats const rooms = OllamaRooms_GetStats();
+    handler->PSendSysMessage("Openers: {} asked, {} said, {} answered. Reactions: {} asked, {} said. Rooms: {}",
+                             rooms.openersAsked, rooms.openersSaid, rooms.openersAnswered, rooms.reactionsAsked,
+                             rooms.reactionsSaid, rooms.rooms);
+    handler->PSendSysMessage("Dropped: {} queue-full, {} empty-after-cleanup, {} spoken reasoning, {} by governor",
                              (unsigned long long)dispatch.totalDroppedQueueFull,
                              (unsigned long long)dispatch.totalDroppedEmpty,
+                             (unsigned long long)dispatch.totalDroppedReasoning,
                              (unsigned long long)dispatch.totalDroppedGovernor);
     handler->PSendSysMessage("Skipped: {} (the model chose to say nothing)",
                              (unsigned long long)dispatch.totalSkipped);

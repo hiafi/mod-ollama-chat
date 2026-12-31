@@ -41,11 +41,13 @@
 #include "mod-ollama-chat_capability.h"
 #include "mod-ollama-chat_expression.h"
 #include "mod-ollama-chat_roleplay.h"
+#include "mod-ollama-chat_rooms.h"
 #include "mod-ollama-chat_world.h"
 #include "mod-ollama-chat_memory.h"
 #include "mod-ollama-chat_topics.h"
 #include "mod-ollama-chat_random.h"
 #include "mod-ollama-chat_situation.h"
+#include "mod-ollama-chat_style.h"
 #include <iomanip>
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -705,6 +707,14 @@ std::string GetBotHistoryPrompt(uint64_t botGuid, uint64_t playerGuid, std::stri
     result += SafeFormat(g_ChatHistoryHeaderTemplate, fmt::arg("player_name", playerName));
 
     for (const auto& entry : playerIt->second) {
+        // Said to the room, not in answer to anything the player wrote.
+        if (entry.playerMessage.empty() && !g_ChatHistoryOpenerTemplate.empty())
+        {
+            result += SafeFormat(g_ChatHistoryOpenerTemplate,
+                                 fmt::arg("player_name", playerName), fmt::arg("bot_reply", entry.botReply));
+            continue;
+        }
+
         result += SafeFormat(g_ChatHistoryLineTemplate,
             fmt::arg("player_name", playerName),
             fmt::arg("player_message", entry.playerMessage),
@@ -1140,10 +1150,32 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     };
 
     std::string trimmedMsg = rtrim(msg);
+
+    PlayerbotAI* senderAI = PlayerbotsMgr::instance().GetPlayerbotAI(player);
+    bool senderIsBot = (senderAI && senderAI->IsBotAI());
+
+    // --- conversation governor -------------------------------------------
+    // One key per conversation space so cooldowns, rate limits and repetition history are tracked per channel rather
+    // than globally. Party and raid chat key on the group, so a party does not start over at a zone border.
+    const std::string scopeKey = OllamaScopeKey(player, sourceLocal, channelId,
+                                                channel ? channel->GetName() : std::string());
+    // A line that starts with a command word although a bot has just asked something: that bot answers it, nobody else
+    // does, and it triggers no bot action. mod-playerbots reads its command out of it as always.
+    bool commandAnswer = false;
     for (const std::string& blacklist : g_BlacklistCommands)
     {
         if (startsWithWord(trimmedMsg, blacklist))
         {
+            // Typed commands are lowercase; the other entries are addon traffic and ".playerbots".
+            if (!senderIsBot && std::islower(static_cast<unsigned char>(blacklist[0])) &&
+                OllamaRooms_AwaitsAnswer(scopeKey))
+            {
+                commandAnswer = true;
+                break;
+            }
+
+            if (!senderIsBot)
+                OllamaRooms_NotePlayerLine(scopeKey, true);
             if (g_DebugEnabled)
                 LOG_INFO("server.loading",
                          "[Ollama Chat] Message starts with '{}' (blacklisted). Skipping bot responses.",
@@ -1189,37 +1221,12 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         return;
     }
              
-    PlayerbotAI* senderAI = PlayerbotsMgr::instance().GetPlayerbotAI(player);
-    bool senderIsBot = (senderAI && senderAI->IsBotAI());
-
-    // --- conversation governor -------------------------------------------
-    // One key per conversation space so cooldowns, rate limits and repetition
-    // history are tracked per channel rather than globally.
-    //
-    // Party and raid chat keys on the group, not the zone. Keying it on the
-    // zone made two unrelated parties standing in Elwynn share one cooldown,
-    // one rate limit and one repetition history -- and made a party reset all
-    // three every time it walked over a zone border.
-    uint32_t scopeGroupOrZone = player->GetZoneId();
-    if (sourceLocal == SRC_PARTY_LOCAL || sourceLocal == SRC_RAID_LOCAL)
-    {
-        if (Group* senderGroup = player->GetGroup())
-            scopeGroupOrZone = senderGroup->GetGUID().GetCounter();
-    }
-
-    const std::string scopeKey = Governor_MakeScopeKey(
-        ChatChannelSourceLocalStr[sourceLocal],
-        channel ? channel->GetChannelId() : 0,
-        channel ? channel->GetName() : std::string(),
-        (sourceLocal == SRC_GUILD_LOCAL || sourceLocal == SRC_OFFICER_LOCAL)
-            ? player->GetGuildId() : 0,
-        scopeGroupOrZone);
-
     if (!senderIsBot)
     {
         // A real player spoke here. This timestamp is what lets bots keep
         // talking to each other for a while afterwards.
         Governor_NoteHumanMessage(scopeKey);
+        OllamaRooms_NotePlayerLine(scopeKey, commandAnswer);
     }
     else
     {
@@ -1695,10 +1702,13 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     }
 
     
+    bool actionRequested = false;   // a bot was picked because it can do what the line asks
+
     // Bot actions: a party or raid request that names no bot ("anyone got water?") goes to the bots that can do it,
     // when any can; otherwise the pick is unchanged. The usual cap and weighting then pick among them. With
     // OllamaChat.Actions.Enable off, OllamaActions_MessageVerbs is 0 and nothing changes.
-    if (!anyBotNamed && !senderIsBot && (sourceLocal == SRC_PARTY_LOCAL || sourceLocal == SRC_RAID_LOCAL))
+    if (!anyBotNamed && !senderIsBot && !commandAnswer &&
+        (sourceLocal == SRC_PARTY_LOCAL || sourceLocal == SRC_RAID_LOCAL))
     {
         const uint32_t wantedVerbs = OllamaActions_MessageVerbs(trimmedMsg);
         if (wantedVerbs)
@@ -1723,9 +1733,47 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
                              "[Ollama Chat] Action request: {} bot(s) can do it; picking among them.",
                              capable.size());
                 finalCandidates = std::move(capable);
+                actionRequested = true;
             }
         }
     }
+
+    // A bot said something to the room a moment ago: this line is most likely the answer, so that bot takes it. Not
+    // when another bot was named, or when the line asks for something only some bots can do. It takes it in a fight too,
+    // whatever DisableRepliesInCombat says: the others do not know what it had said.
+    Player* answeringBot = nullptr;
+    if (!senderIsBot && !actionRequested && sourceLocal != SRC_WHISPER_LOCAL)
+    {
+        uint64_t const awaiting = OllamaRooms_AwaitingBot(scopeKey);
+        if (awaiting)
+        {
+            Player* named = nullptr;
+            size_t firstMention = std::string::npos;
+            for (Player* bot : candidateBots)
+            {
+                if (bot->GetGUID().GetRawValue() == awaiting)
+                    answeringBot = bot;
+
+                size_t const pos = OllamaFindBotNameMention(trimmedMsg, bot->GetName());
+                if (pos < firstMention)
+                {
+                    firstMention = pos;
+                    named = bot;
+                }
+            }
+            if (named && named != answeringBot)
+                answeringBot = nullptr;
+        }
+
+        if (answeringBot)
+        {
+            finalCandidates = { answeringBot };
+            Governor_NoteConversation(answeringBot->GetGUID(), player->GetGUID(), scopeKey);
+        }
+    }
+
+    if (commandAnswer && !answeringBot)
+        return;
 
     if (finalCandidates.empty())
     {
@@ -1877,12 +1925,19 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
         // Not named, but this bot already answered this person here: the line is a turn in that exchange.
         const bool botInConversation = !botNamed && !senderIsBot &&
             Governor_InConversation(bot->GetGUID(), player->GetGUID(), scopeKey);
+        std::string const answeredLine = bot == answeringBot
+            ? OllamaRooms_TakeAnswer(scopeKey, bot->GetGUID().GetRawValue()) : std::string();
         OllamaActionOffer actionsOffered;
         std::string prompt = GenerateBotPrompt(bot, msg, player, sourceLocal,
                                                channel ? channel->GetName() : std::string(), botNamed,
-                                               botInConversation, &actionsOffered);
+                                               botInConversation, commandAnswer ? nullptr : &actionsOffered,
+                                               answeredLine);
         if (prompt.empty())
             continue;
+
+        // From here on it is part of what these two have said to each other. Added after the prompt, which quotes it.
+        if (!answeredLine.empty() && g_EnableChatHistory)
+            AppendBotConversation(bot->GetGUID().GetRawValue(), senderGuid, "", answeredLine);
 
         OllamaChatRequest request;
         request.botGuid     = bot->GetGUID().GetRawValue();
@@ -2044,7 +2099,7 @@ static bool IsBotEligibleForChatChannelLocal(Player* bot, Player* player, ChatCh
 }
 
 // {chat_channel}: a short phrase for where the line was said, each one a config key.
-static std::string ChatChannelPhrase(ChatChannelSourceLocal source, std::string const& channelName)
+std::string OllamaChatChannelPhrase(ChatChannelSourceLocal source, std::string const& channelName)
 {
     switch (source)
     {
@@ -2067,8 +2122,12 @@ static std::string ChatChannelPhrase(ChatChannelSourceLocal source, std::string 
 // already talking with the speaker (so this line follows on from what it said), or the line was said to the room.
 // A whisper is for the bot by definition and the channel phrase already says so, so it has its own (normally empty)
 // text.
-static std::string AddressedPhrase(ChatChannelSourceLocal source, bool named, bool inConversation)
+// When the line answers something the bot had said to the room, that replaces the rest.
+static std::string AddressedPhrase(ChatChannelSourceLocal source, bool named, bool inConversation,
+                                   std::string const& answeredLine)
 {
+    if (!answeredLine.empty() && !g_AddressedAfterOpener.empty())
+        return SafeFormat(g_AddressedAfterOpener, fmt::arg("bot_line", answeredLine));
     if (source == SRC_WHISPER_LOCAL)
         return g_AddressedWhisper;
     if (named)
@@ -2078,7 +2137,8 @@ static std::string AddressedPhrase(ChatChannelSourceLocal source, bool named, bo
 
 std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* player,
                               ChatChannelSourceLocal source, std::string const& channelName, bool named,
-                              bool inConversation, OllamaActionOffer* outActionsOffered)
+                              bool inConversation, OllamaActionOffer* outActionsOffered,
+                              std::string const& answeredLine)
 {  
     if (!bot || !player) {
         return "";
@@ -2103,7 +2163,7 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
     uint64_t playerGuid             = player->GetGUID().GetRawValue();
 
     std::string personality         = GetBotPersonality(bot);
-    std::string personalityPrompt   = GetPersonalityPromptAddition(personality);
+    std::string personalityPrompt   = BuildPersonalityText(personality, playerMessage, g_PersonalityInterestChance);
     std::string botName             = bot->GetName();
     uint32_t botLevel               = bot->GetLevel();
     uint8_t botGenderByte           = bot->getGender();
@@ -2196,8 +2256,8 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
         fmt::arg("extra_info", extraInfo),
         fmt::arg("chat_history", chatHistory),
         fmt::arg("sentiment_info", sentimentInfo),
-        fmt::arg("chat_channel", ChatChannelPhrase(source, channelName)),
-        fmt::arg("addressed", AddressedPhrase(source, named, inConversation)),
+        fmt::arg("chat_channel", OllamaChatChannelPhrase(source, channelName)),
+        fmt::arg("addressed", AddressedPhrase(source, named, inConversation, answeredLine)),
         fmt::arg("situation", Situation_Build(bot, player))
     );
 
@@ -2224,10 +2284,13 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
 
     // What this bot can do for the speaker right now (OllamaChat.Actions.*). Empty, and the prompt unchanged, unless
     // the feature is on and a real player in the bot's group asked in party, raid or a whisper.
-    std::string const actions = OllamaActions_BuildPromptSection(bot, player, source, playerMessage,
-                                                                 outActionsOffered);
+    std::string const actions = !outActionsOffered ? std::string()
+        : OllamaActions_BuildPromptSection(bot, player, source, playerMessage, outActionsOffered);
 
     prompt += actions;
+
+    // Last, so nothing after it dilutes it.
+    prompt += BuildLengthHint(OllamaLengthKind::Reply, playerMessage);
 
     // Debug logging for full prompt including RAG information
     if (g_DebugEnabled && g_DebugShowFullPrompt) {
@@ -2255,7 +2318,7 @@ std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textE
         emoteName = "gestures at";
 
     const std::string personality       = GetBotPersonality(bot);
-    const std::string personalityPrompt = GetPersonalityPromptAddition(personality);
+    const std::string personalityPrompt = BuildPersonalityText(personality, "", 0);
 
     std::string prompt = SafeFormat(
         g_EmoteReactionPromptTemplate,
@@ -2273,7 +2336,7 @@ std::string BuildEmoteReactionPrompt(Player* bot, Player* player, uint32_t textE
     if (g_RoleplayEnable)
         prompt += Roleplay_BuildVoicePrompt(bot);
 
-    return prompt;
+    return prompt + BuildLengthHint(OllamaLengthKind::Reaction);
 }
 
 // --------------------------------------------------------------------------
@@ -2294,4 +2357,5 @@ void OllamaChatMaintenance::OnPlayerLogout(Player* player)
     Memory_ForgetBot(guid);
     OllamaRandomChatter_ForgetBot(guid);
     Topics_ForgetBot(guid);
+    OllamaRooms_ForgetBot(guid);
 }

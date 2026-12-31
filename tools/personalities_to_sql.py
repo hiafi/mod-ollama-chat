@@ -18,10 +18,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "eval"))
 
-from personalities import Personalities, load_personalities   # noqa: E402
+from personalities import Personalities, Personality, load_personalities   # noqa: E402
 
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")    # the `key` column is VARCHAR(64)
 TABLE = "mod_ollama_chat_personality_templates"
+TEXT_COLUMN_LENGTH = 512                         # style, interests and interest_keywords are VARCHAR(512)
 
 
 def sql_string(s: str) -> str:
@@ -29,17 +30,22 @@ def sql_string(s: str) -> str:
 
 
 def validate(personalities: Personalities) -> None:
-    for key, (prompt, _manual) in personalities.items():
+    for key, value in personalities.items():
+        p = Personality(*value)
         if not KEY_RE.match(key):
             raise ValueError(f"personality '{key}': key must match ^[A-Z][A-Z0-9_]{{0,63}}$")
-        bad = next((c for c in prompt if ord(c) < 0x20 or ord(c) == 0x7F), None)
-        if bad is not None:
-            raise ValueError(f"personality '{key}': prompt contains control character U+{ord(bad):04X}")
-        if not prompt.strip():
+        fields = {"prompt": p.prompt, "style": p.style, "interests": p.interests, "keywords": ",".join(p.keywords)}
+        for name, text in fields.items():
+            bad = next((c for c in text if ord(c) < 0x20 or ord(c) == 0x7F), None)
+            if bad is not None:
+                raise ValueError(f"personality '{key}': {name} contains control character U+{ord(bad):04X}")
+            if '"' in text:
+                raise ValueError(f"personality '{key}': {name} contains '\"' (not allowed anywhere in this "
+                                 f"module's config tooling)")
+            if name != "prompt" and len(text) > TEXT_COLUMN_LENGTH:
+                raise ValueError(f"personality '{key}': {name} is longer than {TEXT_COLUMN_LENGTH} characters")
+        if not p.prompt.strip():
             raise ValueError(f"personality '{key}': prompt is empty")
-        if '"' in prompt:
-            raise ValueError(f"personality '{key}': prompt contains '\"' (not allowed anywhere in this "
-                             f"module's config tooling)")
 
 
 def to_sql(personalities: Personalities, source: str, note: str = "") -> str:
@@ -51,9 +57,17 @@ def to_sql(personalities: Personalities, source: str, note: str = "") -> str:
              "-- to retire a personality, mark it manual_only."]
     if note:
         lines += ["-- " + n for n in note.splitlines() if n.strip()]
-    lines.append(f"REPLACE INTO `{TABLE}` (`key`, `prompt`, `manual_only`) VALUES")
-    rows = [f"({sql_string(k)}, {sql_string(personalities[k][0])}, {1 if personalities[k][1] else 0})"
-            for k in sorted(personalities)]
+    # The split columns are named only when they are used, so the file still applies to a table without them.
+    split = any(Personality(*p).is_split for p in personalities.values())
+    extra = ", `style`, `interests`, `interest_keywords`, `weight`" if split else ""
+    lines.append(f"REPLACE INTO `{TABLE}` (`key`, `prompt`, `manual_only`{extra}) VALUES")
+    rows = []
+    for key in sorted(personalities):
+        p = Personality(*personalities[key])
+        row = [sql_string(key), sql_string(p.prompt), "1" if p.manual_only else "0"]
+        if split:
+            row += [sql_string(p.style), sql_string(p.interests), sql_string(",".join(p.keywords)), str(p.weight)]
+        rows.append("(" + ", ".join(row) + ")")
     lines.append(",\n".join(rows) + ";")
     return "\n".join(lines) + "\n"
 

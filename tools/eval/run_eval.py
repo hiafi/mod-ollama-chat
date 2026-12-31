@@ -60,7 +60,7 @@ class Variant:
     overrides: dict
     cfg: render.Config
     settings: api.Settings
-    personalities: dict[str, str]
+    personalities: personalities_mod.Personalities
     personalities_file: Path
 
 
@@ -76,6 +76,7 @@ class Job:
     skipped: str = ""           # the prompt was not sent (a format error)
     chose_skip: bool = False    # the model answered with OllamaChat.SkipToken: no line, and not a failure
     crashed: str = ""
+    reasoning: bool = False     # RejectReasoning dropped the reply: no line, and not a failure
     personality: str = ""       # sweep mode: the key this job was swept over (candidate's name for it)
     note: str = ""              # sweep mode: e.g. the baseline fell back to the default prompt
     action: str = ""            # the known verb of the reply's [do:...] tag (only when the menu was offered)
@@ -105,7 +106,7 @@ def load_cases(directory: Path) -> list[dict]:
 def expand_sweep(spec: str, personalities: personalities_mod.Personalities) -> list[str]:
     """Keys a --sweep-personalities value stands for. ``all`` = every non-manual_only key."""
     if spec.strip() == "all":
-        keys = [k for k, (_p, manual) in personalities.items() if not manual]
+        keys = [k for k, p in personalities.items() if not p.manual_only]
         if not keys:
             raise ValueError("--sweep-personalities all: the candidate file has no non-manual_only personalities")
         return keys
@@ -123,7 +124,7 @@ def sweep_case(case: dict, key: str) -> dict:
     return {**case, "bot": {**(case.get("bot") or {}), "personality": key}, "_seed_salt": key}
 
 
-def baseline_key_for(key: str, baseline: dict[str, str]) -> tuple[str, str]:
+def baseline_key_for(key: str, baseline: personalities_mod.Personalities) -> tuple[str, str]:
     """(personality name to render, report note). A key the baseline file lacks gets the module's fallback:
     GetPersonalityPromptAddition returns DefaultPersonalityPrompt for an unknown key."""
     if key in baseline:
@@ -154,7 +155,7 @@ def failure_of(j: Job) -> str:
 
 def reply_of(j: Job) -> str | None:
     """The line a job produced, or None when it failed or the model chose to say nothing."""
-    return None if failure_of(j) or j.chose_skip else j.processed
+    return None if failure_of(j) or j.chose_skip or j.reasoning else j.processed
 
 
 def raw_record(j: Job) -> dict:
@@ -163,7 +164,7 @@ def raw_record(j: Job) -> dict:
         "case": j.case["id"], "variant": j.variant.name, "sample": j.sample, "personality": j.personality or None,
         "prompt_hash": sha(j.rendered.prompt), "system_hash": sha(j.rendered.system_prompt),
         "raw": r.text if r else None, "processed": j.processed or None, "emote": j.emote or None,
-        "chose_skip": j.chose_skip, "action": j.action or None, "action_unknown": j.action_unknown or None,
+        "chose_skip": j.chose_skip, "reasoning": j.reasoning, "action": j.action or None, "action_unknown": j.action_unknown or None,
         "input_tokens": r.input_tokens if r else None, "output_tokens": r.output_tokens if r else None,
         "latency_ms": r.latency_ms if r else None, "status": r.status if r else None,
         "error": (r.error if r and not r.ok else None) or j.skipped or j.crashed or None,
@@ -214,6 +215,10 @@ def execute(job: Job) -> Job:
             # a tag-only reply says the canned line, and nothing when the action is refused
             if not job.processed and job.action:
                 job.processed = cfg.text("Actions.SilentLine", "here you go")
+            # after the clean-up, as in RunChatTask: the model typed its reasoning, so the bot stays quiet
+            if cfg.boolean("RejectReasoning", False) and postprocess.is_spoken_reasoning(
+                    job.processed, str(job.case["bot"]["name"]), str((job.case.get("player") or {}).get("name", ""))):
+                job.reasoning = True
     except Exception as exc:                                  # noqa: BLE001 - a lost run costs real money
         job.crashed = f"{type(exc).__name__}: {exc}"
     return job
@@ -234,6 +239,8 @@ def case_block(case: dict, cjobs: list[Job], args, level: str) -> list[str]:
             j = next(x for x in cjobs if x.sample == s and x.variant.name == name)
             f = failure_of(j)
             cell = f"**FAILED:** {md_cell(f)}" if f else "_(skip)_" if j.chose_skip else md_cell(j.processed)
+            if j.reasoning:
+                cell = f"_(dropped as reasoning: {cell})_"
             if j.action:
                 cell += f" `[do:{j.action}]`"
             if j.action_unknown:
@@ -277,6 +284,21 @@ def action_hits(jobs) -> str:
     return f"{sum(judged)}/{len(judged)}" if judged else "n/a"
 
 
+def interest_share(jobs, personalities: personalities_mod.Personalities) -> str:
+    """Share of lines that bring up the personality's interest unasked: a keyword the prompt's message or topic did not
+    contain. Both variants are judged with the candidate's keywords, so an unsplit baseline can be compared."""
+    judged = hits = 0
+    for j in jobs:
+        line = reply_of(j)
+        p = personalities.get(j.personality or (j.case.get("bot") or {}).get("personality", ""))
+        if line is None or p is None or not p.keywords:
+            continue
+        judged += 1
+        hits += any(render.contains_keyword(line, [k]) and not render.contains_keyword(j.rendered.summary, [k])
+                    for k in p.keywords)
+    return f"{100.0 * hits / judged:.1f} ({hits}/{judged})" if judged else "n/a"
+
+
 SWEEP_METRICS = ["replies", "skip_pct", "slang_open_pct", "words_mean", "distinct_opener_ratio", "near_dup_pct"]
 
 
@@ -284,8 +306,8 @@ def personality_section(key: str, jobs: list[Job], cases: list[dict], variants: 
                         args, openers, banned) -> list[str]:
     kjobs = [j for j in jobs if j.personality == key]
     md = [f"### {key}\n"]
-    base_p = variants[0].personalities.get(key)
-    cand_p = variants[1].personalities.get(key)
+    base_p, cand_p = (personalities_mod.describe(v.personalities[key]) if key in v.personalities else None
+                      for v in variants)
     note = next((j.note for j in kjobs if j.note), "")
     if note:
         md.append(f"_Note:_ {note}\n")
@@ -339,8 +361,12 @@ def build_report(jobs: list[Job], cases: list[dict], variants: list[Variant], ar
     md.append("| metric | baseline | candidate |")
     md.append("|---|---|---|")
     for m in ["replies", "skipped", "skip_pct", "slang_open_pct", "distinct_opener_ratio", "words_mean",
-              "words_stdev", "near_dup_pct", "confused_pct", "banned_hits", "failures"]:
+              "words_median", "words_stdev", "second_clause_pct", "near_dup_pct", "confused_pct", "banned_hits", "failures"]:
         md.append(f"| {m} | {stats['baseline'][m]} | {stats['candidate'][m]} |")
+    md.append("| interest_pct | " + " | ".join(
+        interest_share([j for j in jobs if j.variant is v], variants[1].personalities) for v in variants) + " |")
+    dropped = [str(sum(1 for j in jobs if j.variant is v and j.reasoning)) for v in variants]
+    md.append(f"| dropped as reasoning | {dropped[0]} | {dropped[1]} |")
     if any("expect_action" in c for c in cases):
         md.append(f"| action tag as expected | {action_hits(j for j in jobs if j.variant is variants[0])} | "
                   f"{action_hits(j for j in jobs if j.variant is variants[1])} |")
@@ -425,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
         provider = api.parse_provider(conf.get("OllamaChat.Provider", "ollama"))
         key = key_cache.setdefault(provider, api.resolve_api_key(args.api_key_env, provider))
         return Variant(name, overrides, cfg, api.settings_from_config(conf, key),
-                       personalities_mod.prompts_only(pers), pers_file)
+                       pers, pers_file)
 
     variants = [make_variant("baseline", base_over, base_conf, base_pers, base_pers_file),
                 make_variant("candidate", cand_over, cand_conf, cand_pers, args.personalities)]
